@@ -8,7 +8,7 @@ import { ACTIONS, keyLabel, type ActionId } from '@/input/keyBindings'
 /** Owner-approved title (= the public repo name, 2026-12-06). */
 export const GAME_TITLE = 'Own Opus'
 
-/** Landing premise. `[proposal]`: wording awaits the owner's approval. */
+/** Landing premise (owner-approved 2026-12-06: "Approve premise"). */
 export const PREMISE =
   'A copy of Wolfgang Amadeus Mozart wakes on an orbital station. The public comes up to see him: visitors, ' +
   'a concert, questions he cannot always answer. You walk the station beside him, and in the end you judge: ' +

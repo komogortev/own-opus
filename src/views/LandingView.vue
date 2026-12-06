@@ -9,6 +9,8 @@ const router = useRouter()
 const scenes = useSceneStore()
 
 const choosingMode = ref(false)
+/** Zoo episode / Enter are dev shortcuts: hidden from testers in production builds (owner 2026-12-06: "Hide them"). */
+const devEntries = import.meta.env.DEV
 /** What each offered mode changes (D4-A). */
 const MODES: readonly { id: NewGameMode; title: string; note: string }[] = [
   { id: 'easy', title: 'Easy', note: 'replies show their stance' },
@@ -65,6 +67,7 @@ function enter(): void {
         </button>
       </template>
       <button
+        v-if="devEntries"
         class="w-full px-6 py-3 bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-900 text-white text-sm font-semibold rounded-xl transition-colors"
         data-testid="zoo-day"
         @click="zooDay"
@@ -72,6 +75,7 @@ function enter(): void {
         Zoo episode
       </button>
       <button
+        v-if="devEntries"
         class="w-full px-6 py-3 bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-900 text-white text-sm font-semibold rounded-xl transition-colors"
         data-testid="enter"
         @click="enter"
