@@ -1,0 +1,6 @@
+{
+  "_why": "R5 (2026-12-04). Workbox skips any file over maximumFileSizeToCacheInBytes with only a build warning, so the game would silently lose offline start. The Rapier compat chunk (wasm inlined as base64) was 2,056,492 B against the 2 MiB default (98 %). Limit raised deliberately to 4 MiB; scripts/checkBuildBudget.mjs fails the build if any built asset is missing from the precache or the largest one passes maxShareOfLimit.",
+  "maximumFileSizeToCacheInBytes": 4194304,
+  "maxShareOfLimit": 0.75,
+  "maxPrecacheTotalBytes": 6291456
+}

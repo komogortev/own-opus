@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { TIME_STORAGE_KEY, TimeSettings } from './timeSettings'
+
+const mem = (init: Record<string, string> = {}) => {
+  const m = new Map(Object.entries(init))
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
+}
+
+describe('TimeSettings', () => {
+  it('defaults: pace ×1; crowd ×4 in dev builds, ×1 in release', () => {
+    expect(new TimeSettings(mem(), true).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+    expect(new TimeSettings(mem(), true).crowdSpeed()).toBe(4)
+    expect(new TimeSettings(mem(), false).crowdSpeed()).toBe(1)
+  })
+
+  it('refuses a value outside the lists and changes nothing', () => {
+    const s = new TimeSettings(mem())
+    expect(s.set({ timeScale: 3 })).toBe(false)
+    expect(s.set({ crowdSpeed: 8 })).toBe(false)
+    expect(s.get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+  })
+
+  it('stores only overrides, reloads them, and tells subscribers', () => {
+    const st = mem()
+    const s = new TimeSettings(st)
+    let calls = 0
+    s.subscribe(() => calls++)
+    expect(s.set({ timeScale: 2, crowdSpeed: 1 })).toBe(true)
+    expect(JSON.parse(st.m.get(TIME_STORAGE_KEY)!)).toEqual({ timeScale: 2, crowdSpeed: 1 })
+    expect(new TimeSettings(st, true).get()).toEqual({ timeScale: 2, crowdSpeed: 1, grade: 'toy' })
+    expect(new TimeSettings(st, true).crowdSpeed()).toBe(1) // the player's ×1 beats the dev default
+    s.reset()
+    expect(st.m.has(TIME_STORAGE_KEY)).toBe(false)
+    expect(calls).toBe(2)
+  })
+
+  it('scale grade: toy and pseudo-real are selectable, real (no profile yet) is refused', () => {
+    const s = new TimeSettings(mem())
+    expect(s.set({ grade: 'real' })).toBe(false)
+    expect(s.set({ grade: 'pseudo-real' })).toBe(true)
+    expect(s.get().grade).toBe('pseudo-real')
+    expect(s.set({ grade: 'toy' })).toBe(true)
+  })
+
+  it('a stored grade survives a reload (the pane once dropped it from a stale dev transform)', () => {
+    const st = mem()
+    expect(new TimeSettings(st).set({ grade: 'pseudo-real' })).toBe(true)
+    expect(JSON.parse(st.m.get(TIME_STORAGE_KEY)!)).toEqual({ grade: 'pseudo-real' })
+    expect(new TimeSettings(st).get().grade).toBe('pseudo-real')
+  })
+
+  it('a bad stored map is dropped (defaults win)', () => {
+    for (const raw of ['{"timeScale":3}', '{"pace":2}', 'not json', '{"grade":"real"}']) {
+      const st = mem({ [TIME_STORAGE_KEY]: raw })
+      expect(new TimeSettings(st).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+      expect(st.m.has(TIME_STORAGE_KEY)).toBe(false)
+    }
+  })
+
+  it('Q113: dev builds offer x16 and x64; release refuses them, and a stored dev pace drops there', () => {
+    const st = mem()
+    const devS = new TimeSettings(st, true)
+    expect(devS.paces()).toEqual([0.25, 0.5, 1, 2, 4, 16, 64])
+    expect(devS.set({ timeScale: 64 })).toBe(true)
+    expect(new TimeSettings(st, true).get().timeScale).toBe(64)
+    const rel = new TimeSettings(st, false) // KNOWN NEGATIVE: release reads the same storage
+    expect(rel.paces()).toEqual([0.25, 0.5, 1, 2, 4])
+    expect(rel.get().timeScale).toBe(1)
+    expect(rel.set({ timeScale: 16 })).toBe(false)
+    expect(new TimeSettings(mem(), true).set({ timeScale: 32 })).toBe(false)
+  })
+})
