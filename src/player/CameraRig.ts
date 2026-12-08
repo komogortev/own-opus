@@ -40,6 +40,17 @@ export interface Slottable {
 
 const smoothstep = (x: number) => x * x * (3 - 2 * x)
 
+/**
+ * Right-button focus (owner 2026-12-07: "right click while in character should zoom in onto whatever mouse points as
+ * focus effect"): while held, the view narrows `FOCUS_ZOOM`× onto the point under the cursor by a view offset (the
+ * camera itself does not move, so the chase seat, probe and body fade are untouched), easing in and out at
+ * `FOCUS_RATE` per s. Whoever holds the slot (on foot, the helm, a dialogue shot): the player's own capability, "available at
+ * all times" (owner 2026-12-07). The window passes borrow the offset per draw (`render/viewOffset.ts`).
+ */
+export const FOCUS_ZOOM = 2.5
+export const FOCUS_RATE = 12
+const clamp01 = (x: number, w: number) => Math.min(1 - w, Math.max(0, x))
+
 export class CameraRig {
   private holder: Slottable
   private readonly from = makeMount()
@@ -49,6 +60,12 @@ export class CameraRig {
   private easeT = Infinity
   /** Ease duration on a slot switch, s. */
   easeS: number
+  /** Focus zoom now (1 = none). */
+  focusLevel = 1
+  private focusOn = false
+  /** The focus point in view fractions (0..1 from the left / from the top). */
+  private focusU = 0.5
+  private focusV = 0.5
 
   constructor(
     readonly camera: PerspectiveCamera,
@@ -90,6 +107,31 @@ export class CameraRig {
     this.holder.zoom(deltaY)
   }
 
+  /** Right-button focus on/off at `ndc` (−1..1, y up), whoever holds the slot. */
+  focus(on: boolean, ndcX: number, ndcY: number): void {
+    this.focusOn = on
+    if (on) {
+      this.focusU = (ndcX + 1) / 2
+      this.focusV = (1 - ndcY) / 2
+    }
+  }
+
+  private applyFocus(dtFrame: number): void {
+    const want = this.focusOn ? FOCUS_ZOOM : 1
+    this.focusLevel += (want - this.focusLevel) * (1 - Math.exp(-dtFrame * FOCUS_RATE))
+    if (want === 1 && this.focusLevel < 1.001) this.focusLevel = 1
+    const cam = this.camera
+    if (this.focusLevel === 1) {
+      if (cam.view?.enabled) cam.clearViewOffset()
+      return
+    }
+    // The full view is aspect × 1: three's `setViewOffset` writes `aspect = fullWidth / fullHeight`, and a 1 × 1 frame
+    // left the aspect at 1 after release (owner 2026-12-07: "restoring back from zoom seems to skew the render").
+    const a = cam.aspect
+    const w = 1 / this.focusLevel
+    cam.setViewOffset(a, 1, clamp01(this.focusU - w / 2, w) * a, clamp01(this.focusV - w / 2, w), w * a, w)
+  }
+
   /** Once per rendered frame: places the camera. Returns the mount used. */
   update(dtFrame: number): CameraMount {
     this.holder.cameraMount(this.to, dtFrame)
@@ -107,6 +149,7 @@ export class CameraRig {
     this.camera.position.copy(this.cur.position)
     this.camera.up.copy(this.cur.up)
     this.camera.lookAt(this.cur.target)
+    this.applyFocus(dtFrame)
     return this.cur
   }
 }

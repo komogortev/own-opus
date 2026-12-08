@@ -474,6 +474,30 @@ export const PALETTE = {
   'orbit.track.now': 0xfff0b0, // the point under the station now
   'orbit.grid': 0x9fd8ff, // equator, parallels, meridians
   'orbit.terminator': 0xffe9a8, // the day/night line
+  // Forge F0 (2026-12-06, `src/forge/`, dev bench `/forge`) [proposal]: the bench's neutral stage and its scale figure
+  'forge.bg': 0x1b1f25, // the stage backdrop: neutral dark grey, so a light form and a dark one both read
+  'forge.floor': 0x3a4048, // the stage disc under the asset
+  'forge.grid': 0x56606b, // the floor's metre lines (shader 'unlit')
+  'forge.figure': 0xd9822b, // the 1.8 m scale figure: an orange nobody paints a yacht with
+  'forge.light.key': 0xfff1dc, // the stage's key: the star's warm white, as the station exterior's
+  'forge.light.sky': 0x5a6676, // hemisphere fill above
+  'forge.light.ground': 0x23282f, // hemisphere fill below
+  'forge.space': 0x05070b, // space lighting (`__forge.light('space')`): the dark the sails hang in
+  'forge.light.sun': 0xfff6e8, // space lighting: the one hard sun
+  'forge.light.rim': 0x8fb8ff, // space lighting: the cool back light that picks out edges
+  // The first solar-sail yacht (Forge F0, `entities/defs/yachtTern.ts`, rules `docs/forge/yacht-refs.md`) [proposal].
+  // Slots ride as vertex colour: the bake merges per shader, so the yacht is toon + unlit + lines = three draw calls.
+  'yacht.hull': 0xe8e4da, // hull panels, cabin, mast: warm bone white (toon)
+  'yacht.recess': 0x2b3038, // dark recesses: keel band, deck-strip channels, window band, lens bezel (toon)
+  'yacht.hub': 0x8a6a3a, // the bronze ring framing the sail's hub hole (toon)
+  'yacht.film': 0x4f6987, // the sail film's outer band: pale blue-silver (unlit)
+  'yacht.film.deep': 0x33465e, // the sail film's inner band, round the hub hole (unlit)
+  'yacht.rim': 0x9ee6ff, // the sail's rim line, what reads at distance (unlit)
+  'yacht.glint': 0xfff4d8, // light ticks on the rim, the transom's edge line, cabin panes (unlit)
+  'yacht.strip': 0xffb35c, // warm inset deck strips (unlit)
+  'yacht.lens': 0xffd08a, // the yacht's eye: one glowing round lens per flank (unlit)
+  'yacht.rig': 0x9aa6b4, // rigging lines converging on the hull (lines)
+  'yacht.seam': 0x7f9bbb, // structure lines on the film: radials and the band seam (lines)
   // reserved (P2): no part uses it yet
   [ACCENT]: 0xf59e0b,
 } as const satisfies Readonly<Record<string, number>>

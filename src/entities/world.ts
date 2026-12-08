@@ -170,7 +170,8 @@ function primKey(p: Primitive): string {
   }
 }
 
-function makeGeometry(p: Primitive): BufferGeometry {
+/** A fresh unit geometry for a primitive, base at y = 0 (exported for the forge's bake, `src/forge/bake.ts`). */
+export function makeGeometry(p: Primitive): BufferGeometry {
   switch (p.kind) {
     case 'box':
       return new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
@@ -187,7 +188,8 @@ function makeGeometry(p: Primitive): BufferGeometry {
   }
 }
 
-function partLocal(p: Part): Matrix4 {
+/** A part's local matrix: `at`, Euler XYZ `rot`, `size` (exported for the forge's bake). */
+export function partLocal(p: Part): Matrix4 {
   const q = new Quaternion().setFromEuler(new Euler(...(p.rot ?? [0, 0, 0])))
   return new Matrix4().compose(new Vector3(...p.at), q, new Vector3(...p.size))
 }

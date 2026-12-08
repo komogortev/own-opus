@@ -17,9 +17,8 @@ import { clipLeafPart, doorLamp, doorLeaf, frameDef } from '@/entities/defs/door
 import { PALETTE } from '@/render/palette'
 import { PROP_LOOK_T2, chamferBoxGeometry, patchPropMaterial } from '@/render/propLook'
 import { LEAF_TUCK, type SlidingDoors } from './SlidingDoors'
-import { deckFloorY } from './sectorLayout'
 import { doorLook, type DoorLook } from './doorDress'
-import type { DoorSpec } from './doors'
+import { doorFloorY, type DoorSpec } from './doors'
 
 /** A door's frame basis: the yaw that turns the frame's local x along the opening and its front (−z) out along `n`. */
 export function frameYaw(spec: DoorSpec): { yaw: number; flip: boolean } {
@@ -85,7 +84,7 @@ export class DoorView {
       const id = frameDefId(look, s)
       const locked = s.rule === 'locked'
       if (!defs.has(id)) defs.set(id, frameDef(id, look.dress, { width: s.width, code: look.code, alarm: locked, locked }))
-      placements.push({ id: placementId(s), def: id, set: 'doors', at: [s.x, deckFloorY(s.deck), s.z], yaw: this.yaws[i]! })
+      placements.push({ id: placementId(s), def: id, set: 'doors', at: [s.x, doorFloorY(s), s.z], yaw: this.yaws[i]! })
     })
     this.frames = new EntityWorld({ scene, palette: createPalette({ slots: PALETTE, ramp: gradient }), defs: [...defs.values()], look: PROP_LOOK_T2 })
     this.frames.build(placements)
@@ -156,7 +155,7 @@ export class DoorView {
   /** The world matrix of a box `size` with its base centre at `at` in door `i`'s frame coordinates. */
   private place(spec: DoorSpec, i: number, at: readonly [number, number, number], size: readonly [number, number, number]): Matrix4 {
     this.q.setFromAxisAngle(this.up, this.yaws[i]!)
-    this.p.set(spec.x, deckFloorY(spec.deck), spec.z)
+    this.p.set(spec.x, doorFloorY(spec), spec.z)
     this.m.compose(this.p, this.q, this.s.set(1, 1, 1))
     this.local.makeScale(size[0], size[1], size[2]).setPosition(at[0], at[1], at[2])
     return this.m.multiply(this.local)

@@ -21,6 +21,7 @@ import type { WorldRuntime } from '@/world/WorldRuntime'
 import { Player } from '@/player/Player'
 import { Ship } from '@/vehicles/Ship'
 import { circularSpeed } from '@/vehicles/shipPhysics'
+import { fitCamera } from '@/render/fovByAspect'
 
 export const FIXED_DT = 1 / 60
 const MAX_STEPS_PER_FRAME = 5
@@ -138,12 +139,11 @@ export class PlayboxModule extends SceneModule implements SceneActionProvider {
     this.track('layer', () => void layer.exit())
     const camera = layer.camera
     // The station's window pass and the orbit view set their own lens on this camera: the Playbox's is the layer's.
-    camera.fov = SYSTEM_FOV
+    camera.userData.baseFov = SYSTEM_FOV // the lens; `fitCamera` widens it in portrait
     camera.near = SYSTEM_NEAR
     camera.far = SYSTEM_FAR
     this.track('renderer', world.attach('space', container, (w, h) => {
-      camera.aspect = w / h
-      camera.updateProjectionMatrix()
+      fitCamera(camera, w, h)
     }))
 
     const player = new Player(layer.camera, canvas, 1)

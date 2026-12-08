@@ -55,6 +55,7 @@ import { EpisodeFlow } from '@/game/episodeFlow'
 import { FIXED_DT, MAX_STEPS_PER_FRAME, stepStation, type StationStepParts } from '@/game/stationLoop'
 import { HUD_EVERY_MS, SpeedMeter, hudLines, mountStationHud, storyLine } from '@/ui/stationHud'
 import { keyOwner } from '@/input/keyOwner'
+import { fitCamera } from '@/render/fovByAspect'
 
 /** Deck spawn points (feet), clear of walls and holes. */
 const DECK_SPAWNS: [number, number, number][] = [
@@ -157,7 +158,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     canvas.tabIndex = 0
     const views = (this.views = new StationViews({ world, container, orbit: this.opts.orbit, onChange: (v) => this.emit('station:view', v),
       feet: () => (this.layer ? [this.layer.walker.position.x, this.layer.walker.feetY, this.layer.walker.position.z] : [0, 0, 0]),
-      onSize: (w, h) => this.layer && ((this.layer.camera.aspect = w / h), this.layer.camera.updateProjectionMatrix()) }))
+      onSize: (w, h) => this.layer && fitCamera(this.layer.camera, w, h) })) // portrait keeps the fov across (mobile M0)
     this.track('views', () => (views.dispose(), (this.views = undefined)))
 
     const [{ StationLayer }, { EpisodeDirector, createEventBus }, narrative, { EpisodeWiring, directorFlags }, { crowdRoster }, { mountMelodyKeyboard }, cassetteMod, deviceMod, { placeOnEpisodeStart }] = await Promise.all([
@@ -188,8 +189,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       this.track('dom', mountTuningPanel(container, (t) => applyFoot(t, { walker: layer.walker, input: layer.pawn, rig: layer.pawn, camera: layer.camera })))
     }
 
-    layer.camera.aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight)
-    layer.camera.updateProjectionMatrix()
+    fitCamera(layer.camera, container.clientWidth, container.clientHeight)
 
     // Episodes (EPISODES §4f): the layer's venue runtime is the stage, the slice 2 crowd is the roster, and the
     // narrative engine (N4 thread content; the placeholder pack is retired) hears the director and the crowd through the wiring.
@@ -301,9 +301,9 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     this.talk = talk
     // Interaction by key (owner 2026-12-03): markers over people with a dialog, a hint for what is in reach.
     const markers = new TalkMarkers(); layer.scene.add(markers.group)
-    const hint = mountInteractHint(container); this.track('player-clock', mountPlayerClock(container, this.clock)); this.track('goal-hint', mountGoalHint(container, () => opening.goal)) // 2026-12-04: a clock he can see; O96: his goal
+    const hint = mountInteractHint(container, () => this.interaction?.interact()); this.track('player-clock', mountPlayerClock(container, this.clock)); this.track('goal-hint', mountGoalHint(container, () => opening.goal)) // 2026-12-04: a clock he can see; O96: his goal
     const music = cassetteMod.mountMusicRoom(layer.rooms.rooms.flatMap((r) => r.placements), () => this.engine?.state, (sp, t) => (ui.say(sp, t, 'bark'), this.story.say(`music: ${t}`))); this.track('music-room', music.dispose) // O97: instruments on E
-    this.interaction = new Interaction(withInteriorPoints({ elevator: layer.elevator, placements: () => layer.rooms.rooms.flatMap((r) => r.placements), present: (q) => this.dialog?.present(q) }, withCeilingStand(layer, cassetteMod.withMusicRoom(music, { // Q141 ceiling stand; Q160 Q163
+    this.interaction = new Interaction(withInteriorPoints({ elevator: layer.elevator, lift: layer.crowd.lift, placements: () => layer.rooms.rooms.flatMap((r) => r.placements), present: (q) => this.dialog?.present(q) }, withCeilingStand(layer, cassetteMod.withMusicRoom(music, { // Q141 ceiling stand; Q160 Q163
       pawns: () => layer.crowd.pawns,
       feet: () => ({ x: layer.walker.position.x, y: layer.walker.feetY, z: layer.walker.position.z }),
       dialogOpen: () => !!this.dialog?.open || !!this.endHost?.querySelector('[data-testid=end-card]'), stageBusy: () => !!this.concert?.performing,
@@ -484,7 +484,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
 
     // New game (owner 2026-12-02): the sequence starts at mount, so he wakes in the lab at the Opening's point.
     if (this.autoStart) {
-      this.directorStarted = true
+      this.directorStarted = layer.walker.mover.stopsLift = true // the Mozart run: the lift holds him (O74) and she says it (O73)
       this.endShown = false
       this.director?.start(this.startAt)
     }
@@ -568,7 +568,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     const d = this.director
     if (!d) return
     if (!this.directorStarted || d.done) {
-      this.directorStarted = true
+      this.directorStarted = this.layer!.walker.mover.stopsLift = true // the Mozart run from here (O74, O73)
       this.endShown = false
       d.start()
     } else d.advance()

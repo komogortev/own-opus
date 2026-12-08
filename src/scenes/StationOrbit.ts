@@ -5,7 +5,8 @@
  *
  * The system layer (star, planets on their orbits, turning prograde) with the station on its own orbit round its
  * planet (`stationOrbit`: altitude and inclination from the profile), and an orbit camera that rides with it: drag
- * orbits, the wheel zooms out to the planet, right-drag pans. No key moves the station. Tab goes inside to him (Q105:
+ * tumbles freely (owner 2026-12-08, "Free tumble (A)": over the poles, no fixed up), the wheel zooms out to the
+ * planet, right-drag pans. No key moves the station. Tab goes inside to him (Q105:
  * one play scene, two views; `modules/stationViews.ts`). The hull is the exterior of Q88 (core, technical ring, docks:
  * `entities/defs/stationExterior.ts`, owner 2026-12-05: "swap the exterior hull in"), its core's axis on the planet's.
  *
@@ -15,7 +16,7 @@
  * the station and the clock underneath.
  */
 import { DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Vector2, Vector3 } from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js'
 import { EntityWorld, createPalette } from '@/entities'
 import { coreOutline, exteriorDefs, exteriorPlacements } from '@/entities/defs/stationExterior'
 import { LATHE_YAW, SIDES } from '@/universe/stationShape'
@@ -29,21 +30,30 @@ import { starDirectionInBody, type StationSpec } from '@/universe/station'
 import { capNadirParentLocal } from '@/universe/frames'
 import type { WorldRuntime } from '@/world/WorldRuntime'
 import type { OrbitView, OrbitViewFactory } from '@/world/views'
+import { fitCamera } from '@/render/fovByAspect'
 
 /** The station's local zenith: away from the planet (Q118 cap-nadir, tilted by Q120), a fixed vector in its frame. */
 export const zenithLocal = (spec: Pick<StationSpec, 'attitude' | 'capTiltDeg'>): Vector3 =>
   spec.attitude === 'cap-nadir' ? capNadirParentLocal(spec.capTiltDeg ?? 0).negate() : new Vector3(0, -1, 0)
 
 /**
- * Sets OrbitControls' up. Contract (three 0.187 `OrbitControls.js` l.406): the controls cache the turn from
- * `object.up` to +Y in `_quat` / `_quatInverse` at construction and orbit about that axis ever after; changing
- * `camera.up` alone leaves them orbiting the old one. This sets both from `up` (unit).
+ * Carries the camera with the station for one step: its place, its target and its up are held in the station's own
+ * frame (`qBefore` the station's turn before the step, `qAfter` after it; `pBefore` / `pAfter` its position). The up is
+ * carried, never reset to the zenith: the free tumble (owner 2026-12-08) keeps whatever roll the player turned to,
+ * while the station's own turn does not drift the view.
  */
-export function setControlsUp(controls: OrbitControls, up: Vector3): void {
-  const c = controls as unknown as { _quat: Quaternion; _quatInverse: Quaternion; object: { up: Vector3 } }
-  c.object.up.copy(up)
-  c._quat.setFromUnitVectors(up, new Vector3(0, 1, 0))
-  c._quatInverse.copy(c._quat).invert()
+export function carryWithStation(
+  cam: { position: Vector3; up: Vector3 },
+  target: Vector3,
+  pBefore: Vector3,
+  qBefore: Quaternion,
+  pAfter: Vector3,
+  qAfter: Quaternion,
+): void {
+  const inv = new Quaternion().copy(qBefore).invert()
+  cam.position.sub(pBefore).applyQuaternion(inv).applyQuaternion(qAfter).add(pAfter)
+  target.sub(pBefore).applyQuaternion(inv).applyQuaternion(qAfter).add(pAfter)
+  cam.up.applyQuaternion(inv).applyQuaternion(qAfter).normalize()
 }
 
 /** Past this many metres from its target the camera is outside everything: no hull test. */
@@ -142,18 +152,21 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
   // The hull rides the station's frame in the layer's one tree (UNIVERSE-RUNTIME S2, S5): the same tree places the planet
   // and the Moon, and the station's window backdrop reads the same frames, so in and out agree at every t.
 
-  // Orbit camera on the station, riding with it: each frame the camera keeps its place in the station's own frame, so it
-  // moves by the station's step and turns with it. Up is the local zenith (Q118, owner 2026-12-05: "position with the
-  // [cupola] down and have an overlook on the earth"): the station's −Y, away from the planet now that the cap faces it,
-  // so Earth stays below and the cap points down at it. (It was the planet's north, Q111.) The layer's camera is shared,
-  // so its up comes back when the view goes.
+  // Orbit camera on the station, riding with it: each frame the camera keeps its place, target and up in the station's
+  // own frame, so it moves by the station's step and turns with it. It opens with the local zenith up (Q118, owner
+  // 2026-12-05: "position with the [cupola] down and have an overlook on the earth": the station's −Y, away from the
+  // planet, so Earth is below and the cap points down at it); from there the drag tumbles freely over the poles (owner
+  // 2026-12-08, "Free tumble (A)"), and the up is the player's. The layer's camera is shared, so its up comes back when
+  // the view goes.
   const camera = layer.camera
   const upBefore = camera.up.clone()
   offs.push(() => void camera.up.copy(upBefore))
   const ZENITH_LOCAL = zenithLocal(profile.station)
   camera.up.copy(ZENITH_LOCAL).applyQuaternion(hull.quaternion)
-  const controls = new OrbitControls(camera, canvas)
-  controls.enableDamping = true
+  const controls = new TrackballControls(camera, canvas)
+  controls.rotateSpeed = 3
+  controls.dynamicDampingFactor = 0.15
+  controls.keys = ['', '', ''] // no held key switches the drag (its A/S/D defaults would catch WASD)
   controls.minDistance = 0.5 * u // the hull stop holds him outside the wall
   camera.far = 1e7 // the station's window pass narrows it while he is inside
   camera.near = 0.1 * u // 0.1 m: the windows up close (the layer's 2.5 m would cut them); the log depth keeps the far range
@@ -171,8 +184,8 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
   offs.push(() => controls.dispose())
 
   offs.push(world.attach('space', container, (w, h) => {
-    camera.aspect = w / h
-    camera.updateProjectionMatrix()
+    fitCamera(camera, w, h) // portrait keeps the fov across (mobile M0)
+    controls.handleResize() // the trackball maps the drag on the canvas's own box
     track.setResolution(w, h)
   }, 'cursor:grab;'))
 
@@ -194,20 +207,16 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
     if (keep !== d) camera.position.copy(controls.target).addScaledVector(dir, keep)
   }
 
-  const qInv = new Quaternion()
-  const camLocal = new Vector3()
-  const targetLocal = new Vector3()
+  const pBefore = new Vector3()
+  const qBefore = new Quaternion()
   return {
     frame(dtFrame: number) {
-      // where the camera and its target are in the station's frame (after this frame's drag and pan) ...
-      qInv.copy(hull.quaternion).invert()
-      camLocal.subVectors(camera.position, hull.position).applyQuaternion(qInv)
-      targetLocal.subVectors(controls.target, hull.position).applyQuaternion(qInv)
+      // the station's place and turn before this frame's step (the camera sits as this frame's drag and pan left it) ...
+      pBefore.copy(hull.position)
+      qBefore.copy(hull.quaternion)
       layer.tick(dtFrame) // reads the world's clock (stepped by the station's fixed steps); places the hull; streams detail
-      // ... kept there as the station moves and turns
-      camera.position.copy(camLocal).applyQuaternion(hull.quaternion).add(hull.position)
-      controls.target.copy(targetLocal).applyQuaternion(hull.quaternion).add(hull.position)
-      setControlsUp(controls, camera.up.copy(ZENITH_LOCAL).applyQuaternion(hull.quaternion))
+      // ... and the camera carried with it, up included
+      carryWithStation(camera, controls.target, pBefore, qBefore, hull.position, hull.quaternion)
       track.update(world.clock.t)
       controls.update()
       hull.updateMatrixWorld(true) // the raycast must see this frame's hull, not the last render's

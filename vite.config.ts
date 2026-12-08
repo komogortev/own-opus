@@ -4,6 +4,7 @@ import { configDefaults } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { liveLayoutPlugin } from './vite-plugins/liveLayout'
+import { forgeWritePlugin } from './vite-plugins/forgeWrite'
 import { buildStamp } from './vite-plugins/buildStamp'
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
@@ -19,6 +20,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     liveLayoutPlugin(), // dev server only: ?live=layout rebuilds the station on edits (src/liveLayout.ts)
+    forgeWritePlugin(), // dev server only: the forge bench writes defs and shots (src/forge/api.ts)
     mode !== 'electron' &&
       VitePWA({
         registerType: 'autoUpdate',

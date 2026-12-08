@@ -76,7 +76,7 @@ describe('station prop defs (toy-assets)', () => {
       'prop.archive-shelf.3x4': [88, 1],
       'prop.viewing-scope': [11, 3],
       'prop.cargo-stack.2': [18, 1],
-      'prop.dock-door': [32, 4], // O59: no micro-detail switch (one look); boxes and cylinders, lit and unlit
+      'prop.dock-door': [25, 2], // O59: no micro-detail switch (one look); 2026-12-07 its leaves and their ports left (the sliding door `dock` runs in its gap)
     })
     // asset-quality: micro-detail adds parts, never a batch, with or without the prop look
     const detailed = {
@@ -84,7 +84,7 @@ describe('station prop defs (toy-assets)', () => {
       'prop.archive-shelf.3x4': [130, 1],
       'prop.viewing-scope': [22, 3],
       'prop.cargo-stack.2': [29, 1],
-      'prop.dock-door': [32, 4],
+      'prop.dock-door': [25, 2],
     }
     expect(countsOf(true)).toEqual(detailed)
     expect(countsOf(true, PROP_LOOK)).toEqual(detailed)

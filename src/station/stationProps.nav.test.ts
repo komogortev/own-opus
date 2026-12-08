@@ -48,10 +48,10 @@ describe('station props on the NPC grid', () => {
     expect(openAt(t.crowd.nav, at(id))).toBe(false)
   })
 
-  it('the station itself is built with them closed', async () => {
+  it('the station itself is built with them closed, but for the dock door: a doorway since 2026-12-07 (its frame has no collider; the sliding door `dock` runs in the gap)', async () => {
     const layer = await StationLayer.create()
     dispose = () => layer.dispose()
-    for (const p of STATION_PROP_PLACEMENTS) expect(openAt(layer.crowd.nav, p.at), p.id).toBe(false)
+    for (const p of STATION_PROP_PLACEMENTS) expect(openAt(layer.crowd.nav, p.at), p.id).toBe(p.id === 'prop:dock-door')
   })
 
   it('the guard post’s overhanging roof closes nothing: the cell 1.3 m south of its centre stays open', async () => {

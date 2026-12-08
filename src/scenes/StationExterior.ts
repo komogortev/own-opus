@@ -32,14 +32,15 @@ import { EntityWorld, createPalette } from '@/entities'
 import { facet } from '@/entities/kit'
 import { EXTERIOR, EXTERIOR_INFO, exteriorDefs, exteriorPlacements } from '@/entities/defs/stationExterior'
 import { EXTERIOR_RAMP_STEPS, PALETTE, createToonRamp, paint } from '@/render/palette'
-import type { PropLook } from '@/render/propLook'
+import { EXTERIOR_LOOK } from '@/render/propLook'
 import { SceneModule } from './SceneModule'
+import { rendererPixelRatio } from '@/universe/device'
 
 /**
  * The exterior's look: faceted toon with a chamfer scaled to the station (25 cm: the look's 1.8 cm vanishes at 100 m)
  * and the rim light on it; no contact band or corner AO (their probes are sized for furniture). `[proposal]`
  */
-export const EXTERIOR_LOOK: PropLook = { chamfer: 0.25, facets: true, contact: null, rim: { slot: 'look.rim', strength: 0.22, width: 0.3 }, ao: null }
+export { EXTERIOR_LOOK } // moved to `render/propLook.ts` (2026-12-07): the station's outside pass reads it too
 
 export type ExteriorView = 'approach' | 'ring' | 'dock' | 'from-dock'
 export const EXTERIOR_VIEWS: readonly ExteriorView[] = ['approach', 'ring', 'dock', 'from-dock']
@@ -97,7 +98,7 @@ export class StationExterior extends SceneModule {
     this.track('dom', () => root.remove())
 
     const renderer = new WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(rendererPixelRatio())
     renderer.shadowMap.type = PCFShadowMap
     root.appendChild(renderer.domElement)
     this.track('renderer', () => {

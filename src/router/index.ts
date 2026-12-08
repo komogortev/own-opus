@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw, RouterHistory } from 'vue-router'
+import { rightGestureActive, watchRightButton } from '@/control/rightHold'
+import { seedLandingUnderGame } from './firstEntry'
 
 // `/` is the landing page; the global menu is an overlay inside /game
 // (GameView → GlobalMenu), opened by its button or Escape.
@@ -19,6 +21,8 @@ export const routes: RouteRecordRaw[] = [
     name: 'settings',
     component: () => import('@/views/SettingsView.vue'),
   },
+  // Forge F0 (2026-12-06): the asset bench, dev builds only (hidden in production as the landing's dev shortcuts are)
+  ...(import.meta.env.DEV ? [{ path: '/forge', name: 'forge', component: () => import('@/views/ForgeView.vue') }] : []),
   {
     path: '/:pathMatch(.*)*',
     redirect: '/',
@@ -26,7 +30,13 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 export function createAppRouter(history: RouterHistory) {
-  return createRouter({ history, routes })
+  const router = createRouter({ history, routes })
+  // A right-button mouse gesture (focus held, then a drag) must not navigate away (owner 2026-12-07; `rightHold.ts`).
+  if (typeof window !== 'undefined') watchRightButton(window)
+  router.beforeEach((to, from) => (from.matched.length > 0 && to.fullPath !== from.fullPath && rightGestureActive() ? false : undefined))
+  return router
 }
 
+// The game opened or reloaded directly: seed the landing under it first, so a back gesture stays in the app (`firstEntry.ts`).
+if (typeof window !== 'undefined') seedLandingUnderGame(window.location, window.history, import.meta.env.BASE_URL)
 export const router = createAppRouter(createWebHistory(import.meta.env.BASE_URL))

@@ -20,6 +20,7 @@ import { timeSettings } from '@/universe/timeSettings'
 import { activeProfile, prepareProfile } from '@/universe/activeProfile'
 import type { ScaleProfile } from '@/universe/profiles'
 import { resourceLedger } from './ledger'
+import { rendererPixelRatio } from '@/universe/device'
 
 /** `space`: log depth (orbit view, ship flight); `interior`: plain depth (the station's rooms, the surface). */
 export type RendererKind = 'space' | 'interior'
@@ -32,7 +33,7 @@ export interface WorldBuilders {
 export const defaultBuilders: WorldBuilders = {
   renderer(kind) {
     const r = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: kind === 'space' })
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    r.setPixelRatio(rendererPixelRatio())
     return r
   },
 }

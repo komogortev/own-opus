@@ -16,11 +16,14 @@ import type { ChoicePresentedPayload } from '@/narrative/engine/types'
 import { PAVILIONS } from '@/station/pavilions'
 import { deckFloorY } from '@/station/sectorLayout'
 import { ELEVATOR_FRONT, PublicElevator } from '@/station/publicElevator'
+import type { Lift } from '@/station/Lift'
 import { quietQuestion } from './choiceRouter'
 
 export const LECTERN_ID = 'quiet-lectern'
 export const LIFT_CALL_ID = 'lift-call'
 export const LIFT_FLOOR_ID = 'lift-floor'
+/** The reception lift, decks 0–1 (owner 2026-12-07: "functioning elevator on pressing E"): in the car, ride to the other deck. */
+export const LIFT_RIDE_ID = 'lift-ride'
 /** The lectern's instance id in the dressed quiet room (`station/rooms/deck1.ts` `QUIET_SPEC`, key `lectern`). */
 export const LECTERN_INSTANCE = 'room:quiet:lectern'
 /** He reads at the lectern from within this distance of it, m (it collides, so he stands beside it). */
@@ -39,6 +42,8 @@ export function lecternSpot(placements: readonly Placement[]): { x: number; y: n
 
 export interface InteriorPointsEnv {
   elevator: PublicElevator
+  /** The reception lift, decks 0–1 (`station/Lift.ts`); absent: no ride point. */
+  lift?: Pick<Lift, 'onCar' | 'phase' | 'otherDeck' | 'go'>
   /** The dressed rooms' placements (the lectern's). */
   placements: () => readonly Placement[]
   /** Ask a question in the choice dialog. */
@@ -53,6 +58,9 @@ export function interiorReach(env: InteriorPointsEnv, feet: Feet): Point | undef
     const d = Math.hypot(feet.x - lec.x, feet.z - lec.z)
     if (d <= LECTERN_REACH_M) out.push({ id: LECTERN_ID, x: lec.x, y: lec.y, z: lec.z, r: LECTERN_REACH_M, speaker: 'Lectern', prompt: 'Read a while: let an hour or two pass', d })
   }
+  const l = env.lift
+  if (l && l.onCar(feet.x, feet.y, feet.z) && (l.phase === 'open' || l.phase === 'opening'))
+    out.push({ id: LIFT_RIDE_ID, x: feet.x, y: feet.y, z: feet.z, r: 1, speaker: 'Lift', prompt: l.otherDeck === 0 ? 'Ride down to the underdeck' : 'Ride up to deck 1', d: 0 })
   const e = env.elevator
   if (e.onCar(feet.x, feet.y, feet.z)) {
     if (e.phase !== 'moving' && e.destinations().length) out.push({ id: LIFT_FLOOR_ID, x: feet.x, y: feet.y, z: feet.z, r: 1, speaker: 'Elevator', prompt: 'Choose a floor', d: 0 })
@@ -69,13 +77,14 @@ export function interiorReach(env: InteriorPointsEnv, feet: Feet): Point | undef
 export function useInteriorPoint(env: InteriorPointsEnv, id: string, feet: Feet): string {
   if (id === LECTERN_ID) return env.present(quietQuestion()), 'quiet room: he opens the book'
   if (id === LIFT_FLOOR_ID) return env.present(env.elevator.floorQuestion()), 'elevator: which floor?'
+  if (id === LIFT_RIDE_ID) return env.lift?.go() ? `lift: to deck ${env.lift.otherDeck}` : 'lift: already on its way'
   const deck = PublicElevator.deckOf(feet.y)
   return deck !== undefined && env.elevator.call(deck) ? `elevator: called to deck ${deck}` : 'elevator: does not stop here now'
 }
 
 export function withInteriorPoints<O extends { feet(): Feet; point(): Point | undefined; usePoint(): void; story: { say(t: string): void } }>(env: InteriorPointsEnv, o: O): O {
   let last: Point | undefined
-  const own = new Set([LECTERN_ID, LIFT_CALL_ID, LIFT_FLOOR_ID])
+  const own = new Set([LECTERN_ID, LIFT_CALL_ID, LIFT_FLOOR_ID, LIFT_RIDE_ID])
   return {
     ...o,
     point: () => {

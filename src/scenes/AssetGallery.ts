@@ -49,6 +49,7 @@ import { PROP_LOOK, PROP_LOOK_OFF, PROP_LOOK_T2, type PropLook } from '@/render/
 // scenes chunk every game load fetches
 import type { BenchRow, PostChoice } from './galleryPipeline'
 import { SceneModule } from './SceneModule'
+import { rendererPixelRatio } from '@/universe/device'
 
 export interface GalleryStats {
   index: number
@@ -139,7 +140,7 @@ export class AssetGallery extends SceneModule {
     this.track('dom', () => root.remove())
 
     const renderer = new WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(rendererPixelRatio())
     root.appendChild(renderer.domElement)
     this.track('renderer', () => {
       renderer.dispose()

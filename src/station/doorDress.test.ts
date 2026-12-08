@@ -8,13 +8,13 @@ import { describe, expect, it } from 'vitest'
 import { clipLeafPart, doorLeaf } from '@/entities/defs/doorDress'
 import { createToonGradient } from '@/layers/surface/tileMaterial'
 import { PALETTE } from '@/render/palette'
-import { DOORS, type DoorSpec } from './doors'
+import { DOORS, doorFloorY, type DoorSpec } from './doors'
 import { DRESS_BY_SPACE, doorLook } from './doorDress'
 import { DoorView, frameYaw } from './doorMesh'
 import { PAVILIONS } from './pavilions'
 import { LEAF_TUCK, SlidingDoors } from './SlidingDoors'
 import { StationPhysics } from './StationPhysics'
-import { SECTOR_BOXES, deckFloorY } from './sectorLayout'
+import { SECTOR_BOXES } from './sectorLayout'
 
 const door = (id: string): DoorSpec => DOORS.find((d) => d.id === id)!
 
@@ -116,7 +116,7 @@ describe('DoorView over the live doors', () => {
           if (m.getMaxScaleOnAxis() < 1e-3) continue // a hidden part: a speck at the origin
           at.setFromMatrixPosition(m)
           const half = sx.setFromMatrixColumn(m, 0).length() / 2 // the part's width runs along the opening
-          const dist = (q: DoorSpec) => Math.hypot(at.x - q.x, at.z - q.z, (at.y - deckFloorY(q.deck)) * 10) // a door on another deck is far
+          const dist = (q: DoorSpec) => Math.hypot(at.x - q.x, at.z - q.z, Math.max(0, doorFloorY(q) - at.y, at.y - doorFloorY(q) - 3.5) * 10) // outside a door's opening span is far (the passages' doors stand at 1.8 m)
           const d = DOORS.reduce((a, b) => (dist(b) < dist(a) ? b : a))
           const along = Math.abs((at.x - d.x) * d.t[0] + (at.z - d.z) * d.t[1])
           const across = Math.abs((at.x - d.x) * d.n[0] + (at.z - d.z) * d.n[1])

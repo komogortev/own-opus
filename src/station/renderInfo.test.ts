@@ -37,7 +37,7 @@ describe('renderer.info over the station frame (R3 fix 5)', () => {
     const r = rendererDouble(new Map<unknown, number>([[backdrop, 7], [scene, 40], [quad, 1]]))
     // The episode grade (polish pass 2026-12-04) draws its LUT quad last: it counts in the same frame.
     const grade = { begin() {}, end: (rr: { render(s: unknown): void }) => rr.render(quad) }
-    const layer = { backdrop, backdropCamera: {}, scene, camera: {}, grade, shadow: { prepare() {}, classify() {} } }
+    const layer = { backdrop, backdropCamera: {}, scene, camera: {}, grade, shadow: { prepare() {}, classify() {} }, outside: { render: () => false } } // on the decks the outside pass draws nothing
     const render = StationLayer.prototype.render
     render.call(layer as unknown as StationLayer, r as unknown as WebGLRenderer)
     expect(r.info.render.calls).toBe(48)

@@ -16,7 +16,9 @@
  */
 import { DOOR_W, PAVILIONS, doorOf, innerDoor, innerDoorOf, nameplates, overlapping, ownsShared, toWorld, wallTangentAt, type Pavilion } from './pavilions'
 import { plateLightMount } from './pavilionMesh'
-import { UNDERDECK_DOOR, deckFloorY } from './sectorLayout'
+import { CROSS_DOOR_GAP, DOCK_DOOR_GAP, SECTOR, UNDERDECK_DOOR, deckFloorY } from './sectorLayout'
+import { PASSAGE, RING_ROOM, segmentBearing } from './passages'
+import { EXTERIOR } from '@/entities/defs/stationExterior'
 
 export type DoorRule = 'all' | 'keyholders' | 'locked'
 
@@ -45,6 +47,8 @@ export interface DoorSpec {
   rule: DoorRule
   /** The venue gate on this door, if any. */
   gate?: string
+  /** The floor under the door when it is not its deck's (the passages' doors, `passages.ts`), station y. */
+  floorY?: number
   /** Where the key-card light mounts, or null (a door without a nameplate). */
   light: { x: number; y: number; z: number; normal: readonly [number, number] } | null
 }
@@ -128,7 +132,43 @@ export function technicalDoors(rules: Readonly<Record<string, DoorRule>> = DOOR_
   return [{ id: 'underdeck', kind: 'technical', pavilions: [], deck: 0, x: d.x, z: d.z, t: [0, 1], n: [-1, 0], width: d.width, rule: ruleOf('underdeck', false, rules), light: null }]
 }
 
-export const DOORS: readonly DoorSpec[] = [...buildDoors(), ...technicalDoors()]
+/**
+ * The passages' doors (owner 2026-12-07, `passages.ts`): the spawn room's dock door (O59's door, now open to the
+ * vestibule and the −z spoke), its north door onto the underdeck cross, and each dock's transfer hall door, in the hall's inner wall (`hall-1`…`hall-4`, dock n on
+ * `EXTERIOR.docks[n − 1]`). Rule `all` `[assumed]`: the collar's own hatch stays shut (the docking contract's).
+ */
+export function passageDoors(rules: Readonly<Record<string, DoorRule>> = DOOR_RULES): DoorSpec[] {
+  const dock: DoorSpec = { id: 'dock', kind: 'technical', pavilions: [], deck: 0, x: DOCK_DOOR_GAP.x, z: SECTOR.spawnRoom.z0, t: [1, 0], n: [0, -1], width: DOCK_DOOR_GAP.width, rule: ruleOf('dock', false, rules), light: null }
+  // the spawn room's north door onto the underdeck cross (owner 2026-12-07)
+  const cross: DoorSpec = { id: 'cross', kind: 'technical', pavilions: [], deck: 0, x: CROSS_DOOR_GAP.x, z: SECTOR.spawnRoom.z1, t: [1, 0], n: [0, 1], width: CROSS_DOOR_GAP.width, rule: ruleOf('cross', false, rules), light: null }
+  const halls = EXTERIOR.docks.map((th, i): DoorSpec => {
+    const r = PASSAGE.hallIn + PASSAGE.wall / 2
+    const id = `hall-${i + 1}`
+    return { id, kind: 'technical', pavilions: [], deck: 0, floorY: PASSAGE.floorY, x: r * Math.sin(th), z: r * Math.cos(th), t: [Math.cos(th), -Math.sin(th)], n: [Math.sin(th), Math.cos(th)], width: 2 * PASSAGE.half, rule: ruleOf(id, false, rules), light: null }
+  })
+  // the gates out of the station body: one in the underdeck's hull wall on each spoke (owner 2026-12-08: "The exit out
+  // of station body needs a gate opening door")
+  const gates = EXTERIOR.spokes.map((th, i): DoorSpec => {
+    const r = PASSAGE.hull + PASSAGE.wall / 2
+    const id = `gate-${i + 1}`
+    return { id, kind: 'technical', pavilions: [], deck: 0, floorY: PASSAGE.floorY, x: r * Math.sin(th), z: r * Math.cos(th), t: [Math.cos(th), -Math.sin(th)], n: [Math.sin(th), Math.cos(th)], width: 2 * PASSAGE.half, rule: ruleOf(id, false, rules), light: null }
+  })
+  // the ring's doors: one at each joint, in the −x end wall of the room after it (owner 2026-12-08: "With transitional
+  // doors on the black sections between the rooms")
+  const ring = Array.from({ length: PASSAGE.segments }, (_, k): DoorSpec => {
+    const th = segmentBearing(k)
+    const u = -(RING_ROOM.half + PASSAGE.wall / 2)
+    const [n, t] = [[Math.sin(th), Math.cos(th)], [Math.cos(th), -Math.sin(th)]] as const
+    const id = `ring-${k}`
+    return { id, kind: 'technical', pavilions: [], deck: 0, floorY: PASSAGE.floorY, x: PASSAGE.ring * n[0] + u * t[0], z: PASSAGE.ring * n[1] + u * t[1], t: [n[0], n[1]], n: [t[0], t[1]], width: 2 * PASSAGE.half, rule: ruleOf(id, false, rules), light: null }
+  })
+  return [dock, cross, ...halls, ...gates, ...ring]
+}
+
+/** The floor a door stands on, station y. */
+export const doorFloorY = (s: DoorSpec) => s.floorY ?? deckFloorY(s.deck)
+
+export const DOORS: readonly DoorSpec[] = [...buildDoors(), ...technicalDoors(), ...passageDoors()]
 
 /** May a body (`keys`: the station's own people) open `door` now? `gateClosed` reads the venue's gate state. */
 export function mayEnter(door: DoorSpec, body: { keys: boolean }, gateClosed: (gate: string) => boolean): boolean {

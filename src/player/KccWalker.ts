@@ -44,6 +44,9 @@ export interface WalkInput {
   boost?: number
 }
 
+/** How far below the feet a walkable surface still counts as the tread he stands on (slope limit), m [proposal]. */
+export const TREAD_REACH = 0.1
+
 export abstract class KccWalker {
   readonly mover: CharacterMover
   /** Capsule centre, in the walker's frame, metres. */
@@ -88,6 +91,7 @@ export abstract class KccWalker {
   private steer = new Vector3()
   /** Rise gained against steep contacts since the last move without one, m. */
   private steepRise = 0
+  private readonly groundN = new Vector3()
   protected tmp = new Vector3()
   private basisX = new Vector3()
   private basis = new Matrix4()
@@ -164,7 +168,10 @@ export abstract class KccWalker {
    * Removes the uphill part of `applied` against any obstacle steeper than the climb limit.
    * A step's edge also reports a steep normal (≈ 60° on a box edge), so a climb against steep
    * contacts is allowed up to `maxStepUp` of rise (a step); beyond that it is a slope and is blocked.
-   * The allowance resets on the first move with no steep contact.
+   * The allowance resets on the first move with no steep contact, and on any move whose ground straight below the
+   * capsule is walkable and at his feet (≤ `TREAD_REACH` below: a tread, he is on stairs, not a slope). Without that second reset, sliding up a flight along
+   * its balustrade (every move touching the rail or a step edge) stalled him after ≈ 0.35 m of rise (owner 2026-12-07:
+   * "stuck at times, especially sprinting"; `station/stairSlide.test.ts`). On a slope the ray hits the slope itself.
    */
   private limitSlope(applied: Vector3, normals: readonly Vector3[]): void {
     const cosMax = Math.cos(((this.profile.slopeClimbDeg ?? 45) * Math.PI) / 180)
@@ -177,6 +184,9 @@ export abstract class KccWalker {
       this.steepRise = 0
       return
     }
+    // the tread must be at his feet: reaching a step's depth below would also find the floor at the foot of a slope
+    const ground = this.mover.groundNormal(this.position, this.up, this.footOffset + TREAD_REACH, this.groundN)
+    if (ground && ground.dot(this.up) >= cosMax) this.steepRise = 0
     const rise0 = Math.max(0, applied.dot(this.up))
     if (this.steepRise + rise0 <= (this.profile.maxStepUp ?? 0)) {
       this.steepRise += rise0

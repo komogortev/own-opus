@@ -100,6 +100,8 @@ export class Lift {
   private readonly doors: RAPIER.Collider[]
   /** Bodies that held the car at this boarding (re-armed once they are off the car). */
   private readonly told = new Set<KccWalker>()
+  /** `go()` asked for a trip: leave as soon as the doors can shut. */
+  private sendNow = false
   private disposed = false
   private readonly riders = new Set<KccWalker>()
 
@@ -119,6 +121,22 @@ export class Lift {
     )
     this.syncDoors()
     world.updateSceneQueries()
+  }
+
+  /**
+   * He pressed the interact key in the car (owner 2026-12-07: "from the underdeck, we have an elevator, functioning
+   * elevator on pressing E"): the car leaves for the other deck now, his presence no longer holding it (O74's hold stays
+   * for a car he only stands in). False while it is already on its way.
+   */
+  go(): boolean {
+    if (this.phase !== 'open' && this.phase !== 'opening') return false
+    this.sendNow = true
+    return true
+  }
+
+  /** The deck a trip from here would go to. */
+  get otherDeck(): number {
+    return this.deck === this.opts.decks[0] ? this.opts.decks[1] : this.opts.decks[0]
   }
 
   /** Car stopped at `deck` with the doors fully open. */
@@ -188,8 +206,8 @@ export class Lift {
       case 'open':
         if (!this.enabled) break
         this.openLeft -= dt
-        if (this.openLeft <= 0) {
-          const h = holder()
+        if (this.openLeft <= 0 || this.sendNow) {
+          const h = this.sendNow ? undefined : holder()
           if (h) {
             this.openLeft = 0.5
             if (!this.told.has(h)) {
@@ -204,7 +222,7 @@ export class Lift {
         }
         break
       case 'closing':
-        if (blocked() || holder()) {
+        if (blocked() || (!this.sendNow && holder())) {
           this.phase = 'opening'
           break
         }
@@ -216,6 +234,7 @@ export class Lift {
           for (const w of walkers) if (this.onCar(w.position.x, feet(w), w.position.z)) this.riders.add(w)
           this.deck = this.deck === o.decks[0] ? o.decks[1] : o.decks[0]
           this.phase = 'moving'
+          this.sendNow = false
         }
         break
       case 'moving': {

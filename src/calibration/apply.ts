@@ -8,6 +8,7 @@ import type { FreeFlyCamera } from '@/layers/system/FreeFlyCamera'
 import type { Player } from '@/player/Player'
 import type { Ship } from '@/vehicles/Ship'
 import type { Tunables } from './tunables'
+import { baseFov, setBaseFov } from '@/render/fovByAspect'
 
 export interface FootTargets {
   walker: KccWalker
@@ -27,10 +28,7 @@ export function applyFoot(t: Tunables, f: FootTargets): void {
   f.input.runBoost = t.walker.runBoost
   f.input.lookPerPx = t.footCamera.lookPerPx
   f.rig.cameraDistance = t.footCamera.distance
-  if (f.camera.fov !== t.footCamera.fovDeg) {
-    f.camera.fov = t.footCamera.fovDeg
-    f.camera.updateProjectionMatrix()
-  }
+  if (baseFov(f.camera) !== t.footCamera.fovDeg) setBaseFov(f.camera, t.footCamera.fovDeg) // portrait refits it
 }
 
 export interface FlightTargets {

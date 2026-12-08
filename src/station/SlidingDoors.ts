@@ -12,8 +12,7 @@
  * (≤ 1.6 m/s) gives ≥ 1.4 s against `openS` (0.6 s).
  */
 import { RAPIER } from '@/vendor/physics'
-import { DOORS, DOOR_LEAF_H, mayEnter, type DoorRule, type DoorSpec } from './doors'
-import { deckFloorY } from './sectorLayout'
+import { DOORS, DOOR_LEAF_H, doorFloorY, mayEnter, type DoorRule, type DoorSpec } from './doors'
 
 /** What the key-card light would show (`onLight`): no entry, keyholders only, shut (opens on approach), open. */
 export type DoorLight = 'locked' | 'keys' | 'shut' | 'open'
@@ -103,7 +102,7 @@ export class SlidingDoors {
     let changed = false
     for (const d of this.doors) {
       const s = d.spec
-      const floor = deckFloorY(s.deck)
+      const floor = doorFloorY(s)
       let want = false
       let blocked = false
       if (s.rule !== 'locked') {
@@ -140,7 +139,7 @@ export class SlidingDoors {
   /** Sets both leaves' colliders to the door's opening (off when fully open). */
   private place(d: DoorState): void {
     const s = d.spec
-    const y = deckFloorY(s.deck) + DOOR_LEAF_H / 2
+    const y = doorFloorY(s) + DOOR_LEAF_H / 2
     const visible = d.open < 1
     for (const side of [-1, 1] as const) {
       const c = d.leaves[side < 0 ? 0 : 1]

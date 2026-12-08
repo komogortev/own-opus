@@ -39,9 +39,14 @@ const ORDER: readonly (readonly [dir: string, target: string])[] = [
   ['ui', 'ui/ (M4: HUD, hint, markers; renders snapshots, above game so game cannot import it)'],
   ['calibration', 'dev/'], // measures the systems; compositions mount it
   ['dev', 'dev/ (M4: frame stats, debug handle)'],
+  ['forge', 'dev/ (Forge F0 2026-12-06: the asset bench; reads entities, render and dev; only the dev route mounts it)'],
   // the one universe runtime (2026-12-05, docs/architecture/UNIVERSE-RUNTIME.md): clock, bodies, renderers and the
   // built parts every scene shares; below the compositions that borrow it
   ['world', 'world/ (the session-scoped universe runtime)'],
+  // the world hub's experiences (H1 step 2, 2026-12-07, docs/plans/experience-contract.md): the contract, the host and
+  // each experience's lazy chunk (`experiences/<id>/`); above everything an experience mounts (game, station, vehicles,
+  // world), below the compositions that own a host
+  ['experiences', 'experiences/ (the hub contract, host and experience chunks)'],
   // compositions
   ['modules', 'scenes/'],
   ['scenes', 'scenes/'],
@@ -50,6 +55,7 @@ const ORDER: readonly (readonly [dir: string, target: string])[] = [
   ['stores', 'shell/'],
   ['composables', 'shell/'],
   ['alpha', 'shell/ (alpha A4: tester-facing title, controls card rows, build id; reads input/ only)'],
+  ['watch', 'shell/ (mobile M0 2026-12-07: watch mode, the showcase run director; drives the scene store through a control)'],
   ['components', 'shell/'],
   ['views', 'shell/'],
   ['router', 'shell/'],

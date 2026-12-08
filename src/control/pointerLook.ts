@@ -6,6 +6,11 @@
  *
  * No free zoom (owner 2026-12-05: "no free zoom on the third-person camera; zoom only by dialogue or cinematic
  * direction"): the wheel does not reach the camera; directed shots set the distance themselves.
+ * Right-button focus (owner 2026-12-07: "right click while in character should zoom in onto whatever mouse points as
+ * focus effect"): holding the right button zooms onto the point under the cursor (the view's centre while the mouse
+ * is captured) and lets go on release; it never captures the mouse or drags the view, and the context menu is off.
+ * The press and release are cancelled (no mouse events for a gesture to read), and the router refuses navigation
+ * while it is held and just after (`rightHold.ts`: "moving mouse while right click navigates browser history").
  *
  * The view is reached only through `LookSink` (today the layer's camera rig): the camera plan's C0 redirects this one
  * seam instead of the listeners.
@@ -15,6 +20,8 @@
 export interface LookSink {
   look(dxPx: number, dyPx: number): void
   zoom(deltaY: number): void
+  /** Right-button focus on/off at the cursor, normalized device coordinates (−1..1, y up). Optional: a sink without it ignores the button. */
+  focus?(on: boolean, ndcX: number, ndcY: number): void
 }
 
 export interface PointerLookOptions {
@@ -37,8 +44,30 @@ export class PointerLook {
     let dragging = false
     let lastX = 0
     let lastY = 0
+    let focusing = false
+    /** Focus follows the right button (`buttons` bit 2: a chorded press arrives as a move, not a down). */
+    const syncFocus = (e: PointerEvent) => {
+      const want = ((e.buttons ?? 0) & 2) !== 0
+      if (!want && !focusing) return
+      focusing = want
+      let x = 0
+      let y = 0
+      if (!this.locked()) {
+        const r = canvas.getBoundingClientRect()
+        if (r.width > 0 && r.height > 0) {
+          x = ((e.clientX - r.left) / r.width) * 2 - 1
+          y = 1 - ((e.clientY - r.top) / r.height) * 2
+        }
+      }
+      o.sink()?.focus?.(want, x, y)
+    }
     const pd = (e: PointerEvent) => {
       canvas.focus()
+      if (e.button === 2) {
+        e.preventDefault() // no compatibility mousedown for a gesture to start from
+        syncFocus(e)
+        return
+      }
       if (!this.locked() && !o.dialogOpen()) {
         // requestPointerLock returns a promise in current browsers; a refusal (e.g. right after Esc) is harmless.
         const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined
@@ -49,6 +78,7 @@ export class PointerLook {
       lastY = e.clientY
     }
     const pm = (e: PointerEvent) => {
+      syncFocus(e)
       const sink = o.sink()
       if (!sink) return
       if (this.locked()) {
@@ -65,11 +95,22 @@ export class PointerLook {
       lastX = e.clientX
       lastY = e.clientY
     }
-    const pu = () => (dragging = false)
+    const pu = (e: PointerEvent) => {
+      if (e.type === 'pointercancel' && focusing) {
+        focusing = false
+        o.sink()?.focus?.(false, 0, 0)
+      } else if (e.button === 2) {
+        e.preventDefault()
+        syncFocus(e)
+      }
+      if (e.button !== 2) dragging = false
+    }
+    const noMenu = (e: Event) => e.preventDefault()
     canvas.addEventListener('pointerdown', pd)
     canvas.addEventListener('pointermove', pm)
     canvas.addEventListener('pointerup', pu)
     canvas.addEventListener('pointercancel', pu)
+    canvas.addEventListener('contextmenu', noMenu)
     const lockError = () => (this.lockRefused = true)
     const lockChange = () => {
       if (this.locked()) this.lockRefused = false
@@ -82,6 +123,7 @@ export class PointerLook {
       canvas.removeEventListener('pointermove', pm)
       canvas.removeEventListener('pointerup', pu)
       canvas.removeEventListener('pointercancel', pu)
+      canvas.removeEventListener('contextmenu', noMenu)
       document.removeEventListener('pointerlockerror', lockError)
       document.removeEventListener('pointerlockchange', lockChange)
       if (this.locked()) document.exitPointerLock()
@@ -98,7 +140,7 @@ export class PointerLook {
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
-  /** Removes the 4 canvas and 2 document listeners; exits the lock if this canvas holds it. */
+  /** Removes the 5 canvas and 2 document listeners; exits the lock if this canvas holds it. */
   dispose(): void {
     this.offs.splice(0).forEach((off) => off())
   }

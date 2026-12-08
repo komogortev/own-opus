@@ -6,12 +6,13 @@
  */
 import { describe, expect, it } from 'vitest'
 import { PAVILIONS, doorOf, inRoom } from './pavilions'
-import { DOORS, buildDoors, mayEnter } from './doors'
+import { DOORS, buildDoors, doorFloorY, mayEnter } from './doors'
+import { WALK_BOXES } from './passages'
 import { SlidingDoors } from './SlidingDoors'
 import { StationPhysics } from './StationPhysics'
 import { StationWalker } from './StationWalker'
 import { TourDriver } from './tour'
-import { SECTOR_BOXES, boxPlanDistance, deckFloorY } from './sectorLayout'
+import { SECTOR_BOXES, boxPlanDistance, deckFloorY, probeGround } from './sectorLayout'
 import { StationCrowd } from './npc/crowd'
 
 const DT = 1 / 60
@@ -26,9 +27,9 @@ function outside(id: string, d: number): [number, number, number] {
 }
 
 describe('door data: one door per street door and per inner door', () => {
-  it('47 doors: 37 street (one the main gate) + 9 inner + 1 technical (the underdeck, O98); office 3 locked, every other door open to all', () => {
+  it('89 doors: 37 street (one the main gate) + 9 inner + 43 technical (the underdeck, O98; the passages’ dock door, cross door and 4 hall doors, 2026-12-07; 4 hull gates and 32 ring joint doors, 2026-12-08); office 3 locked, every other door open to all', () => {
     expect(DOORS.filter((d) => d.kind === 'street' || d.kind === 'main')).toHaveLength(37)
-    expect(DOORS.filter((d) => d.kind === 'technical').map((d) => d.id)).toEqual(['underdeck'])
+    expect(DOORS.filter((d) => d.kind === 'technical').map((d) => d.id)).toEqual(['underdeck', 'dock', 'cross', 'hall-1', 'hall-2', 'hall-3', 'hall-4', 'gate-1', 'gate-2', 'gate-3', 'gate-4', ...Array.from({ length: 32 }, (_, k) => `ring-${k}`)])
     expect(DOORS.filter((d) => d.kind === 'main').map((d) => d.id)).toEqual(['rec'])
     expect(DOORS.filter((d) => d.kind === 'inner')).toHaveLength(9)
     // O61/O64/O65 (2026-12-05): the minibar has its own street door (no longer the reception's inner door), the moved
@@ -239,17 +240,21 @@ describe('runtime: approach, gates, hold, close', () => {
 describe('every unlocked door lets a body through (the layout door walk, with the leaves in)', () => {
   /** A walker from 2 m out across each door to 1.5 m in, the doors stepping; returns the doors it failed to cross. */
   async function sweep(rules: Record<string, 'locked'> = {}) {
-    const physics = await StationPhysics.create(SECTOR_BOXES)
+    const physics = await StationPhysics.create(WALK_BOXES)
     const doors = new SlidingDoors(physics.world, undefined, { rules })
-    const w = new StationWalker(physics, SECTOR_BOXES)
+    const w = new StationWalker(physics, WALK_BOXES)
     w.walkSpeed = 1.4
     const failed: string[] = []
     let crossed = 0
     for (const d of doors.doors) {
       const s = d.spec
       if (s.rule === 'locked') continue
-      const y = deckFloorY(s.deck)
-      w.placeAt({ x: s.x + s.n[0] * 2, y, z: s.z + s.n[1] * 2 }, { x: -s.n[0], y: 0, z: -s.n[1] })
+      const y = doorFloorY(s)
+      // stood on whatever floor is 2 m out (the cross door has its flight there, 2026-12-07)
+      const sx = s.x + s.n[0] * 2
+      const sz = s.z + s.n[1] * 2
+      const y0 = probeGround(WALK_BOXES, sx, y + 2, sz, 0).ground ?? y
+      w.placeAt({ x: sx, y: y0, z: sz }, { x: -s.n[0], y: 0, z: -s.n[1] })
       const driver = new TourDriver([{ p: [s.x - s.n[0] * 1.5, y, s.z - s.n[1] * 1.5], label: s.id }], w, { reach: 0.4, arriveSpeed: 1, runBoost: 1, stuckS: 3 })
       for (let t = 0; t < 8 && !driver.done && !driver.stuck; t += DT) {
         doors.step(DT, [w])
@@ -267,15 +272,15 @@ describe('every unlocked door lets a body through (the layout door walk, with th
   it('KNOWN POSITIVE: the café and one inner door planted locked are not crossed', async () => {
     const r = await sweep({ cafe: 'locked', 'obs|obsw': 'locked' })
     expect(r.failed).toEqual([])
-    expect(r.crossed).toBe(44)
+    expect(r.crossed).toBe(86)
     // Locked doors are skipped by the sweep; walk them explicitly.
-    const physics = await StationPhysics.create(SECTOR_BOXES)
+    const physics = await StationPhysics.create(WALK_BOXES)
     const doors = new SlidingDoors(physics.world, undefined, { rules: { cafe: 'locked', 'obs|obsw': 'locked' } })
-    const w = new StationWalker(physics, SECTOR_BOXES)
+    const w = new StationWalker(physics, WALK_BOXES)
     const stopped: string[] = []
     for (const id of ['cafe', 'obs|obsw']) {
       const s = doors.get(id)!.spec
-      const y = deckFloorY(s.deck)
+      const y = doorFloorY(s)
       w.placeAt({ x: s.x + s.n[0] * 2, y, z: s.z + s.n[1] * 2 }, { x: -s.n[0], y: 0, z: -s.n[1] })
       const driver = new TourDriver([{ p: [s.x - s.n[0] * 1.5, y, s.z - s.n[1] * 1.5], label: id }], w, { reach: 0.4, arriveSpeed: 1, runBoost: 1, stuckS: 3 })
       for (let t = 0; t < 8 && !driver.done && !driver.stuck; t += DT) {
@@ -290,10 +295,10 @@ describe('every unlocked door lets a body through (the layout door walk, with th
     physics.dispose()
   }, 120_000)
 
-  it('all 46 unlocked doors (36 street + 9 inner + the underdeck’s technical door) are crossed, the moved minibar, cinema, bar and canteen among them', async () => {
+  it('all 88 unlocked doors (36 street + 9 inner + the underdeck’s technical door + the passages’ dock door, cross door and 4 hall doors, 2026-12-07, and 4 hull gates and 32 ring joint doors, 2026-12-08) are crossed, the moved minibar, cinema, bar and canteen among them', async () => {
     const r = await sweep()
     console.info('[doors: sweep]', JSON.stringify(r))
     expect(r.failed).toEqual([])
-    expect(r.crossed).toBe(46)
+    expect(r.crossed).toBe(88)
   }, 120_000)
 })

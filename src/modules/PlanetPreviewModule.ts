@@ -11,6 +11,7 @@ import { BaseModule } from '@/vendor/engine-core'
 import type { ShellContext } from '@/vendor/engine-core'
 import { buildMesh, generatePlanet } from '@/prefabs'
 import type { PlanetDescriptor, PlanetMesh } from '@/prefabs'
+import { rendererPixelRatio } from '@/universe/device'
 
 type Detail = 'low' | 'mid' | 'high'
 
@@ -60,7 +61,7 @@ export class PlanetPreviewModule extends BaseModule {
     this.root = root
 
     const renderer = new WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(rendererPixelRatio())
     renderer.setSize(root.clientWidth || 1, root.clientHeight || 1)
     root.appendChild(renderer.domElement)
     this.renderer = renderer

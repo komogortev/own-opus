@@ -282,13 +282,8 @@ export function dockDoor(): EntityDef {
     box('jambR', [W / 2 - 0.25, 0, 0], [0.5, H, 0.5], 'prop.dock.frame'),
     box('header', [0, H - 0.5, 0], [W, 0.5, 0.5], 'prop.dock.frame'),
     box('sill', [0, 0, -0.05], [W - 1, 0.12, 0.4], 'prop.dock.frame'),
-    // the leaves, shut, a little behind the frame's face
-    box('leafL', [-0.8, 0.12, 0.1], [1.6, H - 0.62, 0.2], 'prop.dock.leaf'),
-    box('leafR', [0.8, 0.12, 0.1], [1.6, H - 0.62, 0.2], 'prop.dock.leaf'),
-    box('seal', [0, 0.12, -0.02], [0.12, H - 0.62, 0.06], 'prop.dock.seal', nd),
-    // the ports glow: light from beyond the door (it reads as outside even in the spawn room's dim back)
-    ...[-0.8, 0.8].map((x, i) => cyl(`port${i}`, 8, [x, 1.75, -0.01], [0.42, 0.04, 0.42], 'prop.dock.port', { ...nd, rot: [Math.PI / 2, 0, 0], shader: 'unlit' })),
-    ...[-0.8, 0.8].map((x, i) => cyl(`portRim${i}`, 8, [x, 1.75, -0.005], [0.52, 0.03, 0.52], 'prop.dock.frame', { ...nd, rot: [Math.PI / 2, 0, 0] })),
+    // no leaves of its own since 2026-12-07: the station's sliding door `dock` runs in the wall's gap (`station/doors.ts`),
+    // the passages beyond (`station/passages.ts`); this frame dresses it
     // hazard stripes on the header and the sill (alternating slots; the yellow ones lit, as safety markings are)
     ...Array.from({ length: 8 }, (_, k) => box(`stripeH${k}`, [-W / 2 + 0.6 + k * 0.43 + 0.2, H - 0.38, -0.255], [0.38, 0.26, 0.01], k % 2 ? 'prop.dock.stripeB' : 'prop.dock.stripe', k % 2 ? nd : { ...nd, shader: 'unlit' })),
     // a light strip under the header, washing the leaves
@@ -302,7 +297,7 @@ export function dockDoor(): EntityDef {
     // handrails on both jambs
     ...[-1, 1].map((s, i) => box(`rail${i}`, [s * (W / 2 - 0.25), 0.9, -0.32], [0.05, 1.1, 0.05], 'prop.dock.seal', nd)),
   ]
-  return { def: 'prop.dock-door', parts, collider: { mode: 'bounds' }, instancing: 'batch', note: '[proposal] O59' }
+  return { def: 'prop.dock-door', parts, collider: { mode: 'none' }, instancing: 'batch', note: '[proposal] O59; open 2026-12-07' }
 }
 
 // ─── The set ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -326,7 +321,7 @@ export const STATION_PROPS: readonly { info: PropInfo; make: (o?: { detail?: boo
     make: (o) => cargoStack({ tier: 2, ...o }),
   },
   {
-    info: { def: 'prop.dock-door', title: 'Dock door', place: 'route', why: 'Owner O59: the spawn room under the base floor was a dead end; the station needs a door that reads as its connection to the outside (shut, not walkable beyond).' },
+    info: { def: 'prop.dock-door', title: 'Dock door', place: 'route', why: 'Owner O59: the spawn room under the base floor was a dead end; the station needs a door that reads as its connection to the outside. Since 2026-12-07 it opens onto the passages to the docks.' },
     make: () => dockDoor(),
   },
 ]

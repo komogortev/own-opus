@@ -14,13 +14,13 @@ import { PALETTE } from '@/render/palette'
 import { PROP_LOOK_T2 } from '@/render/propLook'
 import { GREETER_DESK_PLACEMENT, greeterDesk } from './greeter'
 import { BODY_BAND, type NavGrid } from './npc/navGrid'
-import { SECTOR, boxFootprint, deckAt, deckFloorY } from './sectorLayout'
+import { DOCK_DOOR_GAP, SECTOR, boxFootprint, deckAt, deckFloorY } from './sectorLayout'
 
 const Y0 = deckFloorY(0)
 const Y1 = deckFloorY(1)
 
 /** The dock door's foot centre (O59): against the spawn room's south wall, east of the lift shaft `[proposal]`. */
-export const DOCK_DOOR = { x: 6.5, z: SECTOR.spawnRoom.z0 + SECTOR.wall / 2 + 0.25 }
+export const DOCK_DOOR = { x: DOCK_DOOR_GAP.x, z: SECTOR.spawnRoom.z0 + SECTOR.wall / 2 + 0.25 }
 
 export const STATION_PROP_PLACEMENTS: readonly Placement[] = [
   // Beside the main gate (the reception's north door), on the hall side; it faces the passage (front = −x).
@@ -28,7 +28,8 @@ export const STATION_PROP_PLACEMENTS: readonly Placement[] = [
   // The spawn room's west corner, clear of the lift and the spawn point: supplies come in with the visitors.
   { id: 'prop:cargo-dock', def: 'prop.cargo-stack.2', at: [-7.5, Y0, -65.5], yaw: 0.35 },
   // The dock door (owner O59): the spawn room's way to the outside, on its south wall (toward the hull), east of the
-  // lift shaft so it is seen from the lift's door; shut, the wall behind it stays solid. Front faces +z (into the room).
+  // lift shaft so it is seen from the lift's door. Since 2026-12-07 its opening is real: the sliding door `dock` runs in
+  // the wall's gap (`doors.ts`) and the frame dresses it (no leaves of its own). Front faces +z (into the room).
   { id: 'prop:dock-door', def: 'prop.dock-door', at: [DOCK_DOOR.x, Y0, DOCK_DOOR.z], yaw: Math.PI },
   // The greeter's desk (owner O73): outside the reception's main door, the passage's west side (`greeter.ts`).
   GREETER_DESK_PLACEMENT,

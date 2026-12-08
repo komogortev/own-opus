@@ -130,6 +130,32 @@ describe('PointerLook (M4.3)', () => {
     canvas.remove()
   })
 
+  it('right button: focus at the cursor while held, no lock, no drag look, no context menu (owner 2026-12-07)', () => {
+    const { canvas, sink, p } = setup()
+    const focus = vi.fn()
+    sink.focus = focus
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 }) as DOMRect
+    ptr(canvas, 'pointerdown', { button: 2, buttons: 2, clientX: 150, clientY: 25 })
+    expect(focus).toHaveBeenLastCalledWith(true, 0.5, 0.5)
+    expect(canvas.requestPointerLock).not.toHaveBeenCalled()
+    ptr(canvas, 'pointermove', { buttons: 2, clientX: 50, clientY: 75, movementX: 3, movementY: 3 })
+    expect(focus).toHaveBeenLastCalledWith(true, -0.5, -0.5)
+    expect(sink.look).not.toHaveBeenCalled() // a right drag is not a look drag
+    const up = new Event('pointerup', { bubbles: true, cancelable: true }) as Event & Record<string, number>
+    Object.assign(up, { button: 2, buttons: 0, clientX: 50, clientY: 75 })
+    canvas.dispatchEvent(up)
+    expect(up.defaultPrevented).toBe(true)
+    expect(focus).toHaveBeenLastCalledWith(false, -0.5, -0.5)
+    const calls = focus.mock.calls.length
+    ptr(canvas, 'pointermove', { buttons: 0, clientX: 10, clientY: 10, movementX: 0, movementY: 0 })
+    expect(focus).toHaveBeenCalledTimes(calls) // released: moves send nothing
+    const menu = new Event('contextmenu', { cancelable: true })
+    canvas.dispatchEvent(menu)
+    expect(menu.defaultPrevented).toBe(true)
+    p.dispose()
+    canvas.remove()
+  })
+
   it('a click asks for the lock unless a dialog is open', () => {
     const open = setup(true)
     const req = vi.fn()
@@ -149,7 +175,7 @@ describe('PointerLook (M4.3)', () => {
     const rc = vi.spyOn(canvas, 'removeEventListener')
     const rd = vi.spyOn(document, 'removeEventListener')
     p.dispose()
-    expect(rc.mock.calls.map((c) => c[0]).sort()).toEqual(['pointercancel', 'pointerdown', 'pointermove', 'pointerup'])
+    expect(rc.mock.calls.map((c) => c[0]).sort()).toEqual(['contextmenu', 'pointercancel', 'pointerdown', 'pointermove', 'pointerup'])
     expect(rd.mock.calls.map((c) => c[0]).sort()).toEqual(['pointerlockchange', 'pointerlockerror'])
   })
 })

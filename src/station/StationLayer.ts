@@ -45,6 +45,9 @@ import { PublicElevator } from './publicElevator'
 import { ElevatorView } from './elevatorView'
 import { StationPhysics } from './StationPhysics'
 import { StationWalker } from './StationWalker'
+import { WALK_BOXES } from './passages'
+import { OutsideView } from './outsideView'
+
 import { TourDriver } from './tour'
 import { StationCrowd } from './npc/crowd'
 import { CrowdView } from './npc/CrowdView'
@@ -59,11 +62,16 @@ import { MusicDirector } from './music'
 import { GradePass } from '@/render/grade'
 import { PaintedSky, dayShare } from '@/render/paintedSky'
 import { DialogCamera } from '@/player/DialogShot'
+import { baseFov } from '@/render/fovByAspect'
+import { withViewOffset } from '@/render/viewOffset'
+
 
 /** The window pass's near plane, m, and far plane, layer units (the system's starfield shell is at 5e5). */
 const WINDOW_NEAR_M = 20
 const WINDOW_FAR_U = 6e5
 
+/** The glass tint, shared by the passages' see-through skin (no new colour literal: the palette guard, E1). */
+const GLASS_TINT = 0x9ad7ff
 const KIND_STYLE: Partial<Record<BoxKind, { color: number; basic?: boolean; opacity?: number }>> = {
   floor: { color: 0x48566a },
   roof: { color: 0x3b4658 },
@@ -73,8 +81,10 @@ const KIND_STYLE: Partial<Record<BoxKind, { color: number; basic?: boolean; opac
   ramp: { color: 0x7c8aa0 },
   frame: { color: 0xe5e7eb },
   prop: { color: 0x0ea5e9 },
-  glass: { color: 0x9ad7ff, basic: true, opacity: 0.1 },
+  glass: { color: GLASS_TINT, basic: true, opacity: 0.1 },
   frost: { color: 0x5ccfc0, opacity: 0.55 },
+  // the passages' see-through skin (owner 2026-12-07: "semi-transparent, maybe frosted glass … X-ray") [proposal] tint
+  xray: { color: GLASS_TINT, opacity: 0.22 },
   light: { color: 0xfff3d6, basic: true },
   gate: { color: 0xdc2626, basic: true, opacity: 0.45 },
 }
@@ -97,6 +107,10 @@ export class StationLayer {
   readonly camera = new PerspectiveCamera(65, 1, 0.05, 400)
   readonly backdrop = new Scene()
   readonly backdropCamera = new PerspectiveCamera(65, 1, 20, 2e6)
+  /** The solar wings from his eye while he is out in the passages (`outsideView.ts`, owner 2026-12-07). */
+  readonly outside = new OutsideView()
+  /** Unit vector toward the star, station-local (set each frame). */
+  private readonly sunLocal = new Vector3(0, 1, 0)
   readonly frames: StationFrames
   readonly physics: StationPhysics
   readonly walker: StationWalker
@@ -184,8 +198,9 @@ export class StationLayer {
     this.venue = new VenueScene(physics, this.scene, this.gradient, grade)
     this.props = mountStationProps(this.scene, this.venue.colliders, this.gradient)
     this.rooms = mountRooms(this.scene, this.venue.colliders, this.gradient, grade)
-    this.walker = new StationWalker(physics, SECTOR_BOXES, this.spec.artificialG)
-    this.walker.mover.stopsLift = true // the lift waits while he is inside (O74, `Lift.ts`)
+    this.walker = new StationWalker(physics, WALK_BOXES, this.spec.artificialG)
+    // the lift waits while he is inside (O74) only in the Mozart run, which sets it (`StationModule`; owner 2026-12-08: the
+    // receptionist's "you cannot leave" "belongs to mozart scenario not station")
     this.venue.occupant = () => this.walker
     const capsule = this.walker.mover.collider
     this.pawn = new CharacterPawn(this.walker, (from, dir, max) => physics.castDistance(from, dir, max, capsule, false, true))
@@ -203,7 +218,7 @@ export class StationLayer {
     // (`render/episodeMood.ts`). One spot, re-aimed per episode.
     this.mood = new MoodRig(this.scene, { hemi, ambient, sun: this.sun }, { concert: CONCERT_SPOT, zoo: ZOO_SPOT, reception: RECEPTION_SPOT, opening: OPENING_SPOT })
     this.mood.onSet = (id, rampS) => (this.music.mood(id, rampS), this.grade.set(id), this.sky.set(id))
-    this.buildInterior(SECTOR_BOXES)
+    this.buildInterior(WALK_BOXES)
     this.pavilionMesh = buildPavilionMesh(PAVILION_WALLS, PAVILIONS, this.gradient)
     this.scene.add(this.pavilionMesh)
     this.nameplates = buildNameplates(nameplates(), deckFloorY)
@@ -239,7 +254,7 @@ export class StationLayer {
   }
 
   static async create(opts: StationLayerOptions = {}): Promise<StationLayer> {
-    const physics = await StationPhysics.create(SECTOR_BOXES)
+    const physics = await StationPhysics.create(WALK_BOXES)
     return new StationLayer(physics, opts)
   }
 
@@ -280,7 +295,7 @@ export class StationLayer {
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       mesh.computeBoundingSphere()
-      if (kind === 'glass' || kind === 'frost') mesh.renderOrder = 1
+      if (kind === 'glass' || kind === 'frost' || kind === 'xray') mesh.renderOrder = 1
       this.meshes.push(mesh)
       this.scene.add(mesh)
     }
@@ -389,6 +404,7 @@ export class StationLayer {
     this.starDim = 1 - 0.85 * this.day
     this.tmpQ.copy(sq).invert()
     const sunLocal = toStar.applyQuaternion(this.tmpQ)
+    this.sunLocal.copy(sunLocal)
     this.sun.position.copy(this.walker.position).addScaledVector(sunLocal, 100)
     this.sun.target.position.copy(this.walker.position)
     this.shadow.follow(this.walker.position, this.walker.feetY)
@@ -402,8 +418,10 @@ export class StationLayer {
     renderer.autoClear = false
     this.grade.begin(renderer)
     renderer.clear()
-    renderer.render(this.backdrop, this.backdropCamera)
-    if (this.system) this.lookOut(this.lastFrameDt), this.renderSystem(renderer)
+    // The player's focus (a view offset on the interior camera) zooms what the windows show too.
+    withViewOffset(this.camera, this.backdropCamera, () => renderer.render(this.backdrop, this.backdropCamera))
+    if (this.system) this.lookOut(this.lastFrameDt), withViewOffset(this.camera, this.system.camera, () => this.renderSystem(renderer))
+    this.outside.render(renderer, this.camera, this.sunLocal) // clears depth before it draws
     renderer.clearDepth()
     this.shadow.prepare(renderer)
     this.shadow.classify()
@@ -426,6 +444,7 @@ export class StationLayer {
     const bc = this.backdropCamera
     cam.position.copy(this.camWorld).multiplyScalar(u)
     cam.quaternion.copy(bc.quaternion)
+    cam.userData.baseFov = baseFov(this.camera) // the orbit view refits this shared camera from the design lens, not the fitted one
     if (cam.fov !== bc.fov || cam.aspect !== bc.aspect || cam.near !== WINDOW_NEAR_M * u || cam.far !== WINDOW_FAR_U) {
       cam.fov = bc.fov
       cam.aspect = bc.aspect
@@ -480,6 +499,7 @@ export class StationLayer {
     this.grade.dispose()
     this.sky.dispose()
     this.crowdView.dispose()
+    this.outside.dispose()
     this.doorView.dispose()
     this.elevatorView.dispose()
     this.elevator.dispose()

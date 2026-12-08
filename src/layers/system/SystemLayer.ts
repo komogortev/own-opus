@@ -30,6 +30,8 @@ import {
 import type { PlanetDescriptor } from '../../prefabs'
 import { SYSTEM_UNITS_PER_METRE, planetDescriptor, planetParams } from '@/universe/scale'
 import { UniverseFrames, planetSpinAngle, type StationSpec } from '@/universe/station'
+import { STATION_SOFTENING_M, stationMu } from '@/universe/stationGravity'
+import { stationDockingContract } from '@/universe/dockingContract'
 import { makePose } from '@/universe/frames'
 import type { UniverseTime } from '@/universe/time'
 import { InlineBuildService, type PlanetBuildService } from '../../prefabs/planet/buildService'
@@ -88,7 +90,8 @@ export interface SystemLayerOptions {
  */
 export interface Attractor {
   id: string
-  kind: 'star' | 'planet'
+  /** 'station': its own mass (`universe/stationGravity.ts`), kept out of `attractors()` (see `stationAttractor()`). */
+  kind: 'star' | 'planet' | 'station'
   position: Vector3
   radius: number
   /** Surface clearance a vessel must keep (radius + tallest terrain). */
@@ -129,6 +132,8 @@ export class SystemLayer implements Layer {
   private readonly pose = makePose()
   /** Objects placed from the frame tree with the bodies (`ride`): the station's hull. */
   private readonly riders = new Map<Object3D, string>()
+  /** The station's own pull (owner 2026-12-07), placed from the frame tree with the bodies; null without a station. */
+  private readonly stationAtt: (Attractor & { softeningM: number }) | null = null
 
   constructor(opts: SystemLayerOptions = {}) {
     this.clock = opts.clock
@@ -201,6 +206,21 @@ export class SystemLayer implements Layer {
       ),
     ]
 
+    if (opts.station) {
+      // Owner 2026-12-07: "(a) Station pulls ships", "1 % of planet-a". No SOI: the planet keeps the frame lock.
+      const reach = Math.hypot(...stationDockingContract(opts.station.id).ports[0]!.marker.position.filter((_, i) => i !== 1))
+      this.stationAtt = {
+        id: opts.station.id,
+        kind: 'station',
+        position: new Vector3(),
+        radius: reach * u,
+        surfaceRadius: reach * u,
+        mu: stationMu(opts.station) * u * u * u,
+        velocity: new Vector3(),
+        softeningM: STATION_SOFTENING_M * u,
+      }
+    }
+
     this.scene.add(this.makeStarfield(Math.min(3000, this.params.detailBudget.maxInstances)))
 
     this.lastState = { simTime: 0, camera: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] } }
@@ -230,8 +250,10 @@ export class SystemLayer implements Layer {
     if (!this.active || !(dt > 0)) return
     this.simTime = this.clock ? this.clock.t : this.simTime + dt * this.timeScale
     for (const p of this.planets) p.velocity.copy(p.group.position)
+    this.stationAtt?.velocity.copy(this.stationAtt.position)
     this.placeBodies()
     for (const p of this.planets) p.velocity.subVectors(p.group.position, p.velocity).divideScalar(dt)
+    this.stationAtt?.velocity.subVectors(this.stationAtt.position, this.stationAtt.velocity).divideScalar(dt)
     this.updateDetail(dt)
   }
 
@@ -243,6 +265,17 @@ export class SystemLayer implements Layer {
   /** Star + planets with live positions (vessels read this every step). */
   attractors(): readonly Attractor[] {
     return this.attractorList
+  }
+
+  /**
+   * The station as an attractor (owner 2026-12-07: "(a) Station pulls ships", mass 1 % of planet-a), live like the
+   * bodies, or null without a station. Deliberately NOT in `attractors()`: every reader of that list (the ship's speed
+   * cap and frame bands, the spectator's altitude speed, the calibration rigs) would change at once. Its pull is a
+   * perturbation a vessel adds on top of its frame body's gravity, softened by `softeningM`: wiring it into a vessel
+   * waits on Forge L77 (`docs/plans/station-docking-contract.md` §Waits on L77).
+   */
+  stationAttractor(): (Attractor & { softeningM: number }) | null {
+    return this.stationAtt
   }
 
   /** A planet's L2 descriptor, in layer units (the S3c identity check reads it). */
@@ -358,6 +391,7 @@ export class SystemLayer implements Layer {
   private placeBodies(): void {
     const u = this.params.unitsPerMetre
     for (const [o, id] of this.riders) this.placeRider(o, id)
+    if (this.stationAtt) this.stationAtt.position.copy(this.frames.pose(this.stationAtt.id, this.simTime, this.pose).position).multiplyScalar(u)
     for (const p of this.planets) {
       const at = this.frames.pose(p.stub.id, this.simTime, this.pose).position.multiplyScalar(u) // a moon via its planet
       p.pos[0] = at.x

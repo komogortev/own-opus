@@ -17,7 +17,7 @@ export class StationPhysics {
   readonly staticColliders: number
   private disposed = false
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 })
-  /** Colliders of `glass` boxes: solid to bodies, transparent to sight casts. */
+  /** Colliders of `glass` and `xray` (the passages' see-through skin) boxes: solid to bodies, transparent to sight casts. */
   private readonly glass = new Set<number>()
   private readonly seeThrough = (c: RAPIER.Collider) => !this.glass.has(c.handle)
   /** Sliding door leaves (O40): transparent to sight casts like glass, and skipped by the camera cast (`passDoors`). */
@@ -39,7 +39,7 @@ export class StationPhysics {
       const desc = RAPIER.ColliderDesc.cuboid(b.half[0], b.half[1], b.half[2]).setTranslation(b.center[0], b.center[1], b.center[2])
       if (b.rotX || b.rotY) desc.setRotation(boxQuat(b))
       const col = this.world.createCollider(desc, body)
-      if (b.kind === 'glass') this.glass.add(col.handle)
+      if (b.kind === 'glass' || b.kind === 'xray') this.glass.add(col.handle)
       n++
     }
     this.staticColliders = n

@@ -38,6 +38,18 @@ export const DRESS_BY_SPACE: Readonly<Record<string, { dress: DoorDress; section
   srv: { dress: 'station', section: 'atmos' }, // [assumed]
   guard: { dress: 'station', section: 'store' }, // [assumed]
   underdeck: { dress: 'station', section: 'store' },
+  // the passages (2026-12-07, `passages.ts`): the dock door and the transfer halls, cargo and transfer [assumed]
+  dock: { dress: 'station', section: 'store' },
+  cross: { dress: 'station', section: 'store' },
+  'hall-1': { dress: 'station', section: 'store' },
+  'hall-2': { dress: 'station', section: 'store' },
+  'hall-3': { dress: 'station', section: 'store' },
+  'hall-4': { dress: 'station', section: 'store' },
+  'gate-1': { dress: 'station', section: 'store' },
+  'gate-2': { dress: 'station', section: 'store' },
+  'gate-3': { dress: 'station', section: 'store' },
+  'gate-4': { dress: 'station', section: 'store' },
+  ...Object.fromEntries(Array.from({ length: 32 }, (_, k) => [`ring-${k}`, { dress: 'station' as const, section: 'store' as const }])), // the ring's joint doors (2026-12-08)
   // the 1920s dressing: the territory
   his: { dress: 'deco' },
   hisw: { dress: 'deco' },

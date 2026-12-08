@@ -10,6 +10,8 @@ import { newGameMode } from '@/narrative/newGame'
 import { SceneModule } from './SceneModule'
 import { AssetGallery } from './AssetGallery'
 import { StationExterior } from './StationExterior'
+import { ForgeYard } from './ForgeYard'
+import { ExperienceBench } from './ExperienceBench'
 
 // Resource accounting lives in ./SceneModule (scenes import it without importing the registry).
 export { SceneModule, ResourceLedger, resourceLedger, isResourceReporter } from './SceneModule'
@@ -72,8 +74,8 @@ export class PulseScene extends SceneModule {
 export interface SceneEntry {
   id: string
   title: string
-  /** 'dev' scenes are listed under a separate menu heading. Default 'play'. */
-  group?: 'play' | 'dev'
+  /** 'dev' scenes are listed under a separate menu heading; 'watch' scenes are not listed (watch mode picks them). Default 'play'. */
+  group?: 'play' | 'dev' | 'watch'
   factory: () => EngineModule
   /**
    * This scene is a view of a composition (Q105): picked while a scene of that composition is mounted, the store
@@ -109,6 +111,8 @@ registerScene({ id: 'station-orbit', title: 'Station in orbit', view: { of: 'sta
 registerScene({ id: 'new-game', title: 'New game: the Opening, in the lab', factory: () => new StationModule({ autoStart: true, mode: newGameMode(), orbit }) })
 registerScene({ id: 'zoo-day', title: 'Zoo episode: the morning inside the walls', factory: () => new StationModule({ autoStart: true, startAt: 'Zoo', orbit }) })
 registerScene({ id: 'station', title: 'Station: station-a sector 1', view: { of: 'station', state: 'inside' }, factory: () => new StationModule({ orbit }) })
+// Mobile M0 watch mode (`src/watch/`): one Concert beat, the house seated and dimmed; not listed in the menu.
+registerScene({ id: 'watch-concert', title: 'Watch: the Concert', group: 'watch', factory: () => new StationModule({ autoStart: true, startAt: 'Concert', orbit }) })
 // Dev benches (the menu lists them in dev builds only): the legacy ship flight and the planet walk are not the game's
 // subject; the mock and the pulse are the scene-switch leak test's two 2D scenes.
 registerScene({ id: 'playbox', title: 'Playbox: legacy ship flight', group: 'dev', factory: () => new PlayboxModule() })
@@ -118,6 +122,8 @@ registerScene({ id: 'pulse', title: 'Pulse (leak test, 2D)', group: 'dev', facto
 registerScene({ id: 'planet-preview', title: 'Planet preview (S2)', group: 'dev', factory: () => new PlanetPreviewModule() })
 registerScene({ id: 'asset-gallery', title: 'Asset gallery: toy-mode station props', group: 'dev', factory: () => new AssetGallery() })
 registerScene({ id: 'station-exterior', title: 'Station exterior: core, ring and docks (Q88)', group: 'dev', factory: () => new StationExterior() })
+registerScene({ id: 'forge-yard', title: 'Forge yard: the Tern draft through mountAsset (L66)', group: 'dev', factory: () => new ForgeYard() })
+registerScene({ id: 'experience-bench', title: 'Experience bench: the hub contract on a toy (H1)', group: 'dev', factory: () => new ExperienceBench() })
 
 let defaultSceneId = 'station-orbit'
 

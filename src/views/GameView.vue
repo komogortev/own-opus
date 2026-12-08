@@ -3,6 +3,8 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import ModuleMount from '@/components/modules/ModuleMount.vue'
 import GlobalMenu from '@/components/menu/GlobalMenu.vue'
 import ControlsCard from '@/components/alpha/ControlsCard.vue'
+import WatchOverlay from '@/components/watch/WatchOverlay.vue'
+import { watching } from '@/watch/watchMode'
 import { markControlsSeen, shouldShowControls } from '@/alpha/alphaInfo'
 import { useControlsCard } from '@/alpha/controlsCard'
 import { useShellContext } from '@/composables/useShellContext'
@@ -19,7 +21,7 @@ const scenes = useSceneStore()
 const statusTitle = ref(scenes.activeTitle)
 // A4: the controls card on first entry; the menu reopens it (shared flag, alpha/controlsCard.ts).
 const controls = useControlsCard()
-controls.open.value = shouldShowControls()
+controls.open.value = shouldShowControls() && !watching.value // watch mode (mobile M0) shows itself: no key card over it
 function closeControls(): void {
   controls.open.value = false
   markControlsSeen()
@@ -89,6 +91,7 @@ onUnmounted(() => {
       ☰ Menu <span class="text-zinc-400">· {{ statusTitle }}</span>
     </button>
 
+    <WatchOverlay v-if="watching" />
     <GlobalMenu v-if="scenes.menuOpen" />
     <ControlsCard v-if="controls.open.value" @close="closeControls" />
   </div>

@@ -66,6 +66,13 @@ export const PROP_LOOK_T2: PropLook = {
   ao: { probe: 0.06, keep: [0.8, 0.6], radius: 0.09, floor: true },
 }
 
+/**
+ * The exterior's look: faceted toon with a chamfer scaled to the station (25 cm: the look's 1.8 cm vanishes at 100 m)
+ * and the rim light on it; no contact band or corner AO (their probes are sized for furniture). `[proposal]`
+ * (Moved from `scenes/StationExterior.ts` 2026-12-07: `station/outsideView.ts` draws the solar wings with it.)
+ */
+export const EXTERIOR_LOOK: PropLook = { chamfer: 0.25, facets: true, contact: null, rim: { slot: 'look.rim', strength: 0.22, width: 0.3 }, ao: null }
+
 export const lookKey = (l: PropLook): string =>
   `c${l.chamfer}|f${+l.facets}|a${l.contact ? `${l.contact.height},${l.contact.keep}` : '-'}|r${l.rim ? `${l.rim.slot},${l.rim.strength},${l.rim.width}` : '-'}|o${l.ao ? `${l.ao.probe},${l.ao.keep.join(',')},${l.ao.radius},${+l.ao.floor}` : '-'}`
 

@@ -130,6 +130,13 @@ export const RING = {
   module: [48, 14, 22] as [number, number, number],
 } as const
 
+/**
+ * The ring modules' window band, station y (owner 2026-12-08: "Reconcile the blue windows with the corridor height. The
+ * corridor should enter by the windows, not above"): 0.6–3.0 m over the ring corridor's floor (`RING.y − 1.0`), so the
+ * lit slot outside (`stationExterior.ts` `ringSegment`) is the glass he looks out of inside (`station/passages.ts`).
+ */
+export const RING_WINDOW: readonly [number, number] = [RING.y - 0.4, RING.y + 2.0]
+
 /** Spokes: k = 8 (−z) reaches the spawn room's dock door; the others are service tubes. */
 export const SPOKES = [0, 0.5, 1, 1.5].map((f) => f * Math.PI)
 /**

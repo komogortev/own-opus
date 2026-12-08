@@ -44,6 +44,7 @@ export const KEYHOLDER_QUERY_GROUPS = (0x0001 << 16) | 0x0001
  */
 export class CharacterMover {
   private readonly _world: RAPIER.World
+  private readonly _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
   private readonly _collider: RAPIER.Collider
   private readonly _controller: RAPIER.KinematicCharacterController
   private _disposed = false
@@ -129,6 +130,18 @@ export class CharacterMover {
       collisions: n,
       normals,
     }
+  }
+
+  /**
+   * [universe-spike change, 2026-12-07] The surface straight below `pos` (the capsule centre) along −`up`, within `max`
+   * metres: its normal written into `out`, or null when nothing is in reach. Same query groups as {@link move}; the
+   * capsule itself is excluded. The walker's slope limit reads it to tell a stair tread from a slope.
+   */
+  groundNormal(pos: THREE.Vector3, up: THREE.Vector3, max: number, out: THREE.Vector3): THREE.Vector3 | null {
+    this._ray.origin = { x: pos.x, y: pos.y, z: pos.z }
+    this._ray.dir = { x: -up.x, y: -up.y, z: -up.z }
+    const hit = this._world.castRayAndGetNormal(this._ray, max, true, undefined, this.holdsKeys ? KEYHOLDER_QUERY_GROUPS : WORLD_QUERY_GROUPS, this._collider)
+    return hit ? out.set(hit.normal.x, hit.normal.y, hit.normal.z) : null
   }
 
   /** Release the controller + capsule collider. Call before disposing the host PhysicsWorld. Idempotent. */

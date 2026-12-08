@@ -4,12 +4,22 @@ import { useRouter } from 'vue-router'
 import { setNewGameMode, type NewGameMode } from '@/narrative/newGame'
 import { useSceneStore } from '@/stores/scenes'
 import { FEEDBACK_URL, GAME_TITLE, PREMISE } from '@/alpha/alphaInfo'
+import { isTouchDevice, watchRequested } from '@/watch/touch'
+import { startWatch } from '@/watch/watchMode'
 
 const router = useRouter()
 const scenes = useSceneStore()
 
 const choosingMode = ref(false)
-/** Zoo episode / Enter are dev shortcuts: hidden from testers in production builds (owner 2026-12-06: "Hide them"). */
+/** Mobile M0: a phone gets Watch (the game shows itself) first; `?watch` offers it on a desktop for testing. */
+const touch = isTouchDevice()
+const offerWatch = touch || watchRequested(location.search)
+
+function watchRun(): void {
+  startWatch((id) => scenes.select(id), () => void router.push('/game'))
+}
+/** Zoo episode is a dev shortcut: hidden from testers in production builds (owner 2026-12-06: "Hide them").
+ * Free roam (was the dev-only Enter) shows in every build (owner 2026-12-07: "Yes, add Free roam"). */
 const devEntries = import.meta.env.DEV
 /** What each offered mode changes (D4-A). */
 const MODES: readonly { id: NewGameMode; title: string; note: string }[] = [
@@ -30,7 +40,7 @@ function zooDay(): void {
   void router.push('/game')
 }
 
-/** Enter: the free scenes, never a second new game left over from the last one. */
+/** Free roam: the free scenes, never a second new game left over from the last one. */
 function enter(): void {
   if (scenes.activeId === 'new-game' || scenes.activeId === 'zoo-day') scenes.activeId = 'station'
   void router.push('/game')
@@ -46,6 +56,15 @@ function enter(): void {
     </div>
 
     <div class="flex flex-col gap-3 w-52">
+      <button
+        v-if="offerWatch"
+        class="w-full px-6 py-3 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-zinc-950 text-sm font-semibold rounded-xl transition-colors"
+        data-testid="watch"
+        @click="watchRun"
+      >
+        Watch
+        <span class="block text-xs font-normal text-zinc-800">hands-free, about 2 minutes</span>
+      </button>
       <button
         class="w-full px-6 py-3 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-sm font-semibold rounded-xl transition-colors"
         data-testid="new-game"
@@ -75,12 +94,11 @@ function enter(): void {
         Zoo episode
       </button>
       <button
-        v-if="devEntries"
         class="w-full px-6 py-3 bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-900 text-white text-sm font-semibold rounded-xl transition-colors"
         data-testid="enter"
         @click="enter"
       >
-        Enter
+        Free roam
       </button>
       <button
         class="w-full px-6 py-3 bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-900 text-white text-sm font-semibold rounded-xl transition-colors"
@@ -91,7 +109,9 @@ function enter(): void {
     </div>
 
     <p class="mt-6 max-w-md px-6 text-center text-xs text-zinc-500">
-      Desktop Chrome, keyboard and mouse. Found a bug, got stuck, or have a thought?
+      <template v-if="touch">On a phone, Watch is the way in: the game shows itself. Playing needs a keyboard and mouse (desktop Chrome).</template>
+      <template v-else>Desktop Chrome, keyboard and mouse.</template>
+      Found a bug, got stuck, or have a thought?
       <a :href="FEEDBACK_URL" target="_blank" rel="noopener" class="text-indigo-400 underline hover:text-indigo-300" data-testid="feedback-link">Report it here</a>.
     </p>
   </div>

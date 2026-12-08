@@ -27,7 +27,7 @@ import type { PropInfo } from './stationProps'
 import { chamferOutline, stencil } from './artTemplate'
 import { coreEquipment, spokeConduit } from './stationEquipment'
 import { corePlating } from './stationPlating'
-import { CLAD_T, CORE, DECK_DRUMS, DECK_PITCH, DOCKS, HULL_T, LATHE_YAW, RING, SIDES, SPOKES, STATION_BODY_M, WINDOW, WINGS, facetLength, facets, outerApothem, vertexRadius, type DeckDrum, type Facet } from '@/universe/stationShape'
+import { CLAD_T, CORE, DECK_DRUMS, DECK_PITCH, DOCKS, HULL_T, LATHE_YAW, RING, RING_WINDOW, SIDES, SPOKES, STATION_BODY_M, WINDOW, WINGS, facetLength, facets, outerApothem, vertexRadius, type DeckDrum, type Facet } from '@/universe/stationShape'
 
 type Pt = readonly [number, number]
 type Opts = Partial<Part>
@@ -281,8 +281,11 @@ export function ringSegment(): EntityDef {
   ]
   for (const [side, z] of [['Out', -d / 2], ['In', d / 2]] as const) {
     const f = side === 'Out' ? -1 : 1 // which way the face looks
-    parts.push(box(`slot${side}`, [0, h * 0.42, z + f * 0.15], [w - 8, 2.6, 0.4], 'tmpl.recess'))
-    for (let n = 0; n < 8; n++) parts.push(box(`dash${side}${n}`, [(n - 3.5) * ((w - 10) / 8), h * 0.42 + 0.9, z + f * 0.4], [3.2, 0.8, 0.3], 'tmpl.glow.cyan', glow))
+    // the window band at the ring corridor's eye height (`RING_WINDOW`; the module's base is at RING.y − h/2): the box's
+    // base is its `at`, so the slot stands from the band's foot
+    const [w0, w1] = RING_WINDOW.map((v) => v - (RING.y - h / 2))
+    parts.push(box(`slot${side}`, [0, w0, z + f * 0.15], [w - 8, w1 - w0, 0.4], 'tmpl.recess'))
+    for (let n = 0; n < 8; n++) parts.push(box(`dash${side}${n}`, [(n - 3.5) * ((w - 10) / 8), w0 + 0.2, z + f * 0.4], [3.2, w1 - w0 - 0.4, 0.3], 'tmpl.glow.cyan', glow))
     // trusses on the long edges, above and below the module, node to node
     parts.push(...warrenXY(`truss${side}Hi`, -L / 2, L / 2, h + 0.4, h + 4.4, z * 0.82, 10, 0.7))
     parts.push(...warrenXY(`truss${side}Lo`, -L / 2, L / 2, -4.4, -0.4, z * 0.82, 10, 0.7))

@@ -34,7 +34,8 @@ import { ELEVATOR_HOLE, elevatorBoxes } from './elevatorShaft'
 import { DOOR_W, LANES, N, PAVILION_HEIGHT, doorOf, innerDoor, innerDoorOf, insidePavilion, overlapping, ownsShared, pavilionsFrom, toWorld, wallTangentAt, type GlassClass, type Pavilion, type PavilionRow } from './pavilions'
 
 /** `frost`: frosted glass walls (the lab block, owner 2026-12-02): solid to bodies, sight and the camera, drawn translucent blue-green. */
-export type BoxKind = 'floor' | 'roof' | 'hull' | 'wall' | 'rail' | 'step' | 'ramp' | 'glass' | 'frost' | 'frame' | 'light' | 'prop' | 'gate'
+/** `xray`: the passages' see-through walls and ceilings (`passages.ts` `SKIN`, owner 2026-12-07). */
+export type BoxKind = 'floor' | 'roof' | 'hull' | 'wall' | 'rail' | 'step' | 'ramp' | 'glass' | 'frost' | 'frame' | 'light' | 'prop' | 'gate' | 'xray'
 
 export interface SectorBox {
   kind: BoxKind
@@ -139,6 +140,20 @@ export const SECTOR = {
 
 /** The underdeck's technical door (O98): a 2.5 m gap in the spawn room's west wall, beside the lift `[proposal]`. */
 export const UNDERDECK_DOOR = { x: -10, z: -61, width: 2.5 } as const
+
+/**
+ * The dock door's opening in the spawn room's south wall (O59; opened 2026-12-07, owner: "The tunnels, passages through
+ * deck to a docking station … needs to be navigable"): centre x and clear width, the sliding door `dock` in it
+ * (`doors.ts`), the vestibule and the −z spoke beyond (`passages.ts`). The prop's frame (`stationProps.ts`) dresses it.
+ */
+export const DOCK_DOOR_GAP = { x: 6.5, width: 3.2 } as const
+
+/**
+ * The spawn room's north door onto the underdeck cross (owner 2026-12-07: "Underdeck should be aligned with the 4
+ * corridors from docks … we can enter either of 4 passages"): on the room's axis, the sliding door `cross`
+ * (`doors.ts`), 8 steps up beyond it to the cross's floor (`passages.ts`).
+ */
+export const CROSS_DOOR_GAP = { x: 0, width: 3.2 } as const
 
 /** Lift door width on the shaft's north face, m (both decks). */
 export const LIFT_DOOR = 3.2
@@ -451,7 +466,7 @@ export function buildSectorBoxes(rows: readonly PavilionRow[] = N, opts: { noDoo
   // Deck 0: the spawn room (no hull: inside the structure under the base floor) and the lift.
   // O98: the spawn room's west wall carries the technical door into the underdeck workshop, which has walls of its own
   // on its other three sides (the shared wall is the spawn room's).
-  room(sp, 0, { w: [[UNDERDECK_DOOR.z, UNDERDECK_DOOR.width]] }, out)
+  room(sp, 0, { w: [[UNDERDECK_DOOR.z, UNDERDECK_DOOR.width]], s: [[DOCK_DOOR_GAP.x, DOCK_DOOR_GAP.width]], n: [[CROSS_DOOR_GAP.x, CROSS_DOOR_GAP.width]] }, out)
   {
     const t = SECTOR.wall / 2
     partition('x', ud.z1, ud.x0 - t, ud.x1 - t, 0, [], out)

@@ -18,6 +18,7 @@ import type { WorldRuntime } from '@/world/WorldRuntime'
 // Type-only here: the layer (and Rapier's ~2 MB inlined wasm) is loaded on first mount, not with the shell.
 import type { SurfaceLayer } from '@/layers/surface/SurfaceLayer'
 import type { WorkerTileBuildService } from '@/prefabs/planet/tiles/tileBuildService'
+import { fitCamera } from '@/render/fovByAspect'
 
 const FIXED_DT = 1 / 60
 const MAX_STEPS_PER_FRAME = 5
@@ -113,8 +114,7 @@ export class SurfaceModule extends SceneModule implements SceneActionProvider {
     this.layer = layer
     this.service = service
     const resize = (w: number, h: number) => {
-      layer.camera.aspect = w / h
-      layer.camera.updateProjectionMatrix()
+      fitCamera(layer.camera, w, h)
     }
     this.track('renderer', world.attach('interior', container, resize))
     this.track('layer', () => {
