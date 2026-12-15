@@ -194,8 +194,8 @@ export class TernHelm {
       const sys = this.layer.system
       const l = this.layer
       // H4.6: in the star's frame, every planet a body: her SOI bands hand her from one planet to the next; H4.6b: the
-      // moons too, her bands nested (leaving a moon hands her back to its planet)
-      const where = sys ? { ...STATION_PILOT, frame: stationInSystem(sys.frames, l.spec.id, sys.frames.bodies, () => l.time.t) } : STATION_PILOT
+      // moons too, her bands nested (leaving a moon hands her back to its planet); the star keeps her out (its keep)
+      const where = sys ? { ...STATION_PILOT, frame: stationInSystem(sys.frames, l.spec.id, sys.frames.bodies, () => l.time.t, sys.star) } : STATION_PILOT
       this.pilot = new BenchPilot(group, Math.max(size.x, size.z), () => speedClass({ sails: tern.sails() }), where)
     }
     this.attachDescent()
@@ -243,7 +243,7 @@ export class TernHelm {
     const l = this.layer.outside.tern.loaded
     // one per planet's view (H4.6): landed on the next planet he steps out onto its ground
     if (this.ashore && this.ashore.view !== view && !this.ashore.on) this.ashore = undefined
-    if (!this.ashore && view && l && this.pilot) this.ashore = new TernAshore(view, this.pilot, l.def, l.doors)
+    if (!this.ashore && view && l && this.pilot) this.ashore = new TernAshore(view, this.pilot, l.def, l.doors, () => this.layer.outside.tern.sparPose())
     return this.ashore
   }
 

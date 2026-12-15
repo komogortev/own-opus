@@ -10,12 +10,12 @@ import type { Vector3 } from 'three'
  * down is fast), the rest to `capAcross`; the limit is that ellipsoid and the fill its norm. Without, one cap in every
  * direction. 0 for a cap of 0.
  */
-export function shipFill(vRel: Vector3, cap: number, capAcross: number, rHat: Vector3 | null, capDown = cap): number {
+export function shipFill(vRel: Vector3, cap: number, capAcross: number, rHat: Vector3 | null, capDown = cap, capUp = cap): number {
   if (!(cap > 0)) return 0
-  if (!rHat || !(capAcross > 0) || !(capDown > 0)) return vRel.length() / cap
+  if (!rHat || !(capAcross > 0) || !(capDown > 0) || !(capUp > 0)) return vRel.length() / cap
   const vr = vRel.dot(rHat)
   const vt = Math.sqrt(Math.max(0, vRel.lengthSq() - vr * vr))
-  return Math.hypot(vr / (vr < 0 ? capDown : cap), vt / capAcross)
+  return Math.hypot(vr / (vr < 0 ? capDown : capUp), vt / capAcross)
 }
 
 /** On foot: the walker's steered speed against its walk speed × a boost (the gauge passes the run boost always). */

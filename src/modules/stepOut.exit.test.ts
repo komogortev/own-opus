@@ -37,7 +37,7 @@ import { makeMount, type RigInput } from '@/player/CameraRig'
 import { YACHT_TERN_DRAFT, YACHT_TERN_DRAFT_DOORS } from '@/entities/defs/yachtTernDraft'
 import { subjectFigure } from '@/characters/figure'
 import { DescentView } from './descentView'
-import { TERN_DECKS_KEY, TernAshore, boardFoot } from './ternAshore'
+import { TERN_DECKS_KEY, TERN_SPARS_KEY, TernAshore, boardFoot } from './ternAshore'
 
 const DT = 1 / 60
 const IDLE: RigInput = { forward: 0, right: 0, jump: false, run: false }
@@ -157,6 +157,7 @@ async function stepOut(profile: ScaleProfile, variant: Variant = 'decks') {
     mount.dispose()
     return r
   }
+  const sparsOut = surface.physics.hasBoxes(TERN_SPARS_KEY) // her spars solid while he is out (owner 2026-12-14)
   if (variant === 'no-decks') surface.physics.removeBoxes(TERN_DECKS_KEY) // the known positive: nothing to climb
   const w = surface.walker
   const her0 = ashore.herPosition.clone()
@@ -274,10 +275,11 @@ async function stepOut(profile: ScaleProfile, variant: Variant = 'decks') {
   const atBed = { flat: Math.hypot(def.x - HELM_STAND[0], def.z - HELM_STAND[2]), dy: def.y - HELM_STAND[1] }
   ashore.back()
   const decksAfter = surface.physics.hasBoxes(TERN_DECKS_KEY)
+  const sparsAfter = surface.physics.hasBoxes(TERN_SPARS_KEY)
   view.dispose()
   surface.dispose()
   mount.dispose()
-  return { site, water, inPass, closeErr, closeBack, reachedY, out, settle, fromFoot, footGap, upDeg, groundedOut, walked, walkSteps: k, groundedAfterWalk, reached, maxDefY, atBed, herDrift, camErr, camErrNoSpin, deepest, decksAfter, heldSteps: surface.pawn.heldSteps }
+  return { site, water, inPass, closeErr, closeBack, reachedY, out, settle, fromFoot, footGap, upDeg, groundedOut, walked, walkSteps: k, groundedAfterWalk, reached, maxDefY, atBed, herDrift, camErr, camErrNoSpin, deepest, decksAfter, sparsOut, sparsAfter, heldSteps: surface.pawn.heldSteps }
 }
 
 describe('H4.5 step out / back in: landed, he leaves the Tern and walks back to the helm', () => {
@@ -309,6 +311,8 @@ describe('H4.5 step out / back in: landed, he leaves the Tern and walks back to 
       expect(r.camErr).toBeLessThan(0.001)
       expect(r.camErrNoSpin).toBeGreaterThan(0.1) // KNOWN POSITIVE: taken over on last step's clock the eye misses (toy 0.44 m), 100× the gate
       expect(r.decksAfter).toBe(false)
+      expect(r.sparsOut).toBe(true)
+      expect(r.sparsAfter).toBe(false)
       expect([r.inPass, r.closeBack]).toEqual([true, true]) // his body drawn with her, then back in the surface scene
       expect(r.closeErr).toBeLessThan(1e-6)
     }, 600_000)

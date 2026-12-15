@@ -15,7 +15,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { EntityDef } from '@/entities/types'
 import type { BenchPilot } from '@/forge/pilot'
 import { makeMount, type CameraMount, type RigInput, type Slottable } from '@/player/CameraRig'
-import { partObb, ternDeckBoxes, ternLandedSkip } from '@/station/ternWalk'
+import { partObb, ternDeckBoxes, ternLandedSkip, ternSparBoxes } from '@/station/ternWalk'
 import type { DescentView } from './descentView'
 import type { ClosePass } from '@/station/outsideView'
 import type { SurfacePawn } from '@/layers/surface/SurfacePawn'
@@ -24,6 +24,8 @@ type V3 = [number, number, number]
 
 /** Her landed decks' key in the surface physics. */
 export const TERN_DECKS_KEY = 'tern-decks'
+/** Her sail spars' boxes in the surface physics while he is out (owner 2026-12-14: "Add colliders to them"). */
+export const TERN_SPARS_KEY = 'tern-spars'
 /** The board he steps out by: the starboard one, up to the starboard iris (`discR`). */
 export const STEP_OUT_BOARD = 'rampR'
 /** How far out from the board's foot he stands, m (along her starboard, on the ground) [proposal]. */
@@ -76,7 +78,23 @@ export class TernAshore implements Slottable {
     private readonly pilot: BenchPilot,
     private readonly def: EntityDef,
     private readonly doors: readonly { name: string }[],
+    /** The sails as posed now (`TernBerthMount.sparPose`); none: the def's own (folded). */
+    private readonly sparPose?: () => { key: string; placement: ReadonlyMap<string, { at: readonly number[]; rot: readonly number[] }> } | undefined,
   ) {}
+
+  /** The pose key her spar boxes were last built at. */
+  private sparKey: string | undefined
+
+  /** Her spars' boxes at her landed pose and the sails' pose now; rebuilt only when the sails moved. */
+  private placeSpars(): void {
+    const sp = this.sparPose?.()
+    const key = sp?.key ?? 'def'
+    if (key === this.sparKey) return
+    const physics = this.surface.physics
+    if (this.sparKey !== undefined) physics.removeBoxes(TERN_SPARS_KEY)
+    physics.addBoxes(TERN_SPARS_KEY, ternSparBoxes(this.def, { position: this.herPosition.toArray(), quaternion: this.herQuaternion.toArray() }, sp?.placement))
+    this.sparKey = key
+  }
 
   private get surface() {
     return this.view.surface
@@ -131,6 +149,8 @@ export class TernAshore implements Slottable {
     this.releaseOrigin = s.physics.claimOrigin('ashore', this.ashoreOrigin)
     s.physics.settleOrigin(0)
     s.physics.addBoxes(TERN_DECKS_KEY, ternDeckBoxes(this.def, { position: this.herPosition.toArray(), quaternion: this.herQuaternion.toArray() }, ternLandedSkip(this.doors)))
+    this.sparKey = undefined
+    this.placeSpars()
     s.pawn.snapCamera()
     s.pawn.heldSteps = 0
     this.view.focus = () => s.walker.position
@@ -142,6 +162,8 @@ export class TernAshore implements Slottable {
   back(): void {
     if (!this.on) return
     this.surface.physics.removeBoxes(TERN_DECKS_KEY)
+    if (this.sparKey !== undefined) this.surface.physics.removeBoxes(TERN_SPARS_KEY)
+    this.sparKey = undefined
     this.releaseOrigin?.()
     this.releaseOrigin = undefined
     this.view.focus = undefined
@@ -153,6 +175,7 @@ export class TernAshore implements Slottable {
     this.pilot.applyInput(IDLE, dt)
     const s = this.surface
     s.physics.settleOrigin() // his claim rules (PLAN shared-frame A1); her sweep in the step above asked the same
+    if (this.on) this.placeSpars() // the sails still moving as he stepped out
     s.pawn.applyInput(input, dt)
   }
 

@@ -15,6 +15,15 @@ import { DataTexture, NearestFilter, RedFormat, UnsignedByteType } from 'three'
 export const TOON_RAMP_STEPS: readonly number[] = [90, 170, 255]
 
 /**
+ * The bodies' ramp, seen from space (owner 2026-12-14: "How come the rear side of the moon is that bright? Doesn't it
+ * have to be darker?"): black across the dark half, so the night side keeps only its scene's faint fill (the system's
+ * ambient 0.08 against 3.08 by day, 2.6 %: standing in for earthshine). Six texels so the day half keeps
+ * `TOON_RAMP_STEPS`'s bands exactly (170 below N·L ⅓, 255 above). three's toon
+ * shading looks N·L up in the ramp on the dark half too: on `TOON_RAMP_STEPS` the night side had 90–170/255 of the sun.
+ */
+export const BODY_RAMP_STEPS: readonly number[] = [0, 0, 0, 170, 255, 255]
+
+/**
  * The station exterior's ramp (Q123, `docs/research/exterior-material-analysis.md` option 2 step 0): in vacuum nothing
  * fills the away side, so it goes near-black (24) where the shared ramp keeps 90/255 of the key and the white core
  * shaded only mid-grey to beige. Still 3 `NearestFilter` steps (P4).

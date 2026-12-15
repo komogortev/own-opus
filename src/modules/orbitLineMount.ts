@@ -94,6 +94,8 @@ export interface OrbitLine {
   readonly line: Line
   /** Draws `path` round `body` (the body's group in the system scene), or hides it (null). */
   show(at: { body: Object3D; path: Path; unitsPerMetre: number } | null): void
+  /** Moves the line's start to her place now (m, relative to the body), between predictions. */
+  head(rel: Vector3): void
   dispose(): void
 }
 
@@ -132,6 +134,10 @@ export function makeOrbitLine(): OrbitLine {
       geo.setDrawRange(0, m)
       holder.visible = true
     },
+    head(rel) {
+      pos.setXYZ(0, rel.x, rel.y, rel.z)
+      pos.needsUpdate = true
+    },
     dispose() {
       holder.removeFromParent()
       geo.dispose()
@@ -151,7 +157,7 @@ export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchP
     const sys = layer.system
     if (!p || !sys || !view.on) return void ((her = null), (herKey = ''), ol.show(null)) // AR off: nothing shown, nothing computed
     // the prediction (~2 ms before the assist settles) at most every PATH_EVERY_MS, or at once when her body or her hold
-    // changes: its points ride the body, so between refreshes only its start lags her (review of R5)
+    // changes: its points ride the body, so between refreshes only its start would lag her: that one follows every frame
     const key = `${p.ship.frame?.id ?? ''}|${p.steeredBy}`
     const now = real()
     if (key !== herKey || now - herAt >= PATH_EVERY_MS) {
@@ -161,7 +167,12 @@ export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchP
       herKey = key
       const body = her ? sys.scene.children.find((c) => c.name === her!.body) : undefined
       ol.show(her && body ? { body, path: her.path, unitsPerMetre: sys.params.unitsPerMetre } : null)
-    } else if (her && !ol.holder.visible) ol.holder.visible = true // after the switch or the watchdog hid it
+    } else if (her) {
+      if (!ol.holder.visible) ol.holder.visible = true // after the switch or the watchdog hid it
+      // the start on her every frame: held for PATH_EVERY_MS it lagged her by up to 11 px at speed, read as a flicker
+      // (owner's screenshots; measured, R6 g). Every path starts at her place (`herPath`), so the rest stands.
+      ol.head(p.ship.rel)
+    }
     if (ol.holder.visible) drawnAt = now
   }
   const offAr = view.follow((on) => void (on || ol.show(null))) // the switch hides it at once, not at the next frame

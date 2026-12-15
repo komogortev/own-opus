@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Mesh, MeshToonMaterial } from 'three'
-import { createToonRamp } from '@/render/palette'
+import { BODY_RAMP_STEPS, createToonRamp } from '@/render/palette'
 import { buildPlanetGeometryData, cubeSphereTriangles } from './cubeSphere'
 import { computeVertexNormals, type PlanetBuffers } from './buffers'
 import type { PlanetDescriptor, PlanetDetail } from './types'
@@ -25,7 +25,7 @@ export function meshFromBuffers(b: PlanetBuffers): PlanetMesh {
   geometry.setIndex(new BufferAttribute(b.indices, 1))
   geometry.computeBoundingSphere()
 
-  const gradientMap = createToonRamp() // the one ramp (render/palette, E1)
+  const gradientMap = createToonRamp(BODY_RAMP_STEPS) // the bodies' ramp: a dark night side (render/palette)
   const material = new MeshToonMaterial({ vertexColors: true, gradientMap })
   const mesh = new Mesh(geometry, material)
   mesh.name = `planet:${b.seed}:${b.segments}`

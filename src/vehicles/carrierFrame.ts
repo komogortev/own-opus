@@ -10,6 +10,7 @@
  */
 import { Quaternion, Vector3 } from 'three'
 import type { Attractor } from '@/layers/system/SystemLayer'
+import type { Keep } from './Ship'
 import { makePose } from '@/universe/frames'
 import { planetDescriptor, type PlanetSpec } from '@/universe/scale'
 import type { UniverseFrames } from '@/universe/station'
@@ -18,6 +19,8 @@ import type { UniverseFrames } from '@/universe/station'
 export interface PilotFrame {
   /** The bodies that pull and cap her, in the flight frame. */
   attractors(): readonly Attractor[]
+  /** Spheres she cannot enter, in the flight frame (the star); none when absent. */
+  keeps?(): readonly Keep[]
   /** Flight frame → the craft's parent frame, in place, at the clock's time. */
   toCraft(p: Vector3, q?: Quaternion): void
   /** The craft's parent frame → flight frame, in place, at the clock's time. */
@@ -101,7 +104,15 @@ export function stationInPlanet(frames: UniverseFrames, stationId: string, plane
  * added back in doubles: 2.4e-7 m at Mars's 2.28e9 m). H4.6b: pass `frames.bodies` and the moons are attractors too
  * (owner 2026-12-14: "Yes, inside its SOI"); her bands nest (`Ship.nest`), so leaving a moon hands her back to its planet.
  */
-export function stationInSystem(frames: UniverseFrames, stationId: string, planets: readonly PlanetSpec[], now: () => number): PilotFrame {
+/**
+ * The star's keep, its radius × this (owner 2026-12-14: "I just got piping through the sun"; "Yes, keep her out")
+ * [proposal]: 10 % over its drawn radius (toy 1.25 km), so she slides along clear of the disc she sees.
+ */
+export const STAR_KEEP_K = 1.1
+
+export function stationInSystem(frames: UniverseFrames, stationId: string, planets: readonly PlanetSpec[], now: () => number, star?: { radiusM: number }): PilotFrame {
+  // the star at the flight frame's origin (star-centred, inertial), held out at its keep
+  const keeps: readonly Keep[] = star ? [{ position: new Vector3(), radius: star.radiusM * STAR_KEEP_K }] : []
   const attractors = planets.map(planetAttractor)
   const sp = makePose()
   const pp = makePose()
@@ -130,6 +141,7 @@ export function stationInSystem(frames: UniverseFrames, stationId: string, plane
   }
   return {
     attractors: () => (refresh(now()), attractors),
+    keeps: () => keeps,
     toCraft(p, q) {
       frames.pose(stationId, now(), sp)
       qInv.copy(sp.quaternion).invert()

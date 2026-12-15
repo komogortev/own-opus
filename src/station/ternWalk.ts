@@ -8,7 +8,7 @@
  *
  * The part box is the Forge yard's `partBox` rule (`forge/yard.ts`; station ranks below forge, so it is restated).
  */
-import { Euler, Quaternion, Vector3 } from 'three'
+import { Box3, Euler, Quaternion, Vector3 } from 'three'
 import { partLocal } from '@/entities/world'
 import type { EntityDef, Part } from '@/entities/types'
 import type { SectorBox } from './sectorLayout'
@@ -99,6 +99,91 @@ export function ternDeckBoxes(
   // the sill's floor, in the Tern's frame
   const s = SILL_FLOOR
   out.push(place(new Vector3((s.x0 + s.x1) / 2, TERN_SILL[1] - 0.05, TERN_SILL[2]), new Vector3((s.x1 - s.x0) / 2, 0.05, s.halfZ), new Quaternion(), true))
+  return out
+}
+
+/**
+ * Her sail spars (owner 2026-12-14, ashore: "attempting to climb the sales to the entry door, I figured they are
+ * non-objects, they are passable through. Add colliders to them"): the `sails` pose set's parts, cylinders 0.6–1 m
+ * thick and 10–45 m long, drawn but `collide: false` (rev 47), so `ternDeckBoxes` leaves them out.
+ */
+export const TERN_SPARS: readonly string[] = [
+  'mastUp0', 'mastUp1', 'mastLo0', 'mastLo1',
+  'mastFinger0_0', 'mastFinger0_1', 'mastFinger1_0', 'mastFinger1_1',
+  'mastFingerLo0_0', 'mastFingerLo0_1', 'mastFingerLo1_0', 'mastFingerLo1_1',
+]
+
+/** Her hull's bounds in def space: every colliding part's box (the spars start inside it, at her mast's foot). */
+const hullBounds = new WeakMap<EntityDef, Box3>()
+function hullBox(def: EntityDef): Box3 {
+  let b = hullBounds.get(def)
+  if (b) return b
+  b = new Box3()
+  const c = new Vector3()
+  for (const p of def.parts) {
+    if (!collides(def, p)) continue
+    const o = partObb(p)
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      b.expandByPoint(c.set(sx * o.half.x, sy * o.half.y, sz * o.half.z).applyQuaternion(o.quat).add(o.center))
+    }
+  }
+  hullBounds.set(def, b)
+  return b
+}
+
+/** The part of a segment a + t·(b − a), t ∈ [0, 1], inside box `box` (slabs), or undefined. */
+function segmentInBox(a: Vector3, b: Vector3, box: Box3): [number, number] | undefined {
+  let t0 = 0
+  let t1 = 1
+  for (const k of ['x', 'y', 'z'] as const) {
+    const d = b[k] - a[k]
+    if (Math.abs(d) < 1e-12) {
+      if (a[k] < box.min[k] || a[k] > box.max[k]) return undefined
+      continue
+    }
+    let u0 = (box.min[k] - a[k]) / d
+    let u1 = (box.max[k] - a[k]) / d
+    if (u0 > u1) [u0, u1] = [u1, u0]
+    t0 = Math.max(t0, u0)
+    t1 = Math.min(t1, u1)
+    if (t0 >= t1) return undefined
+  }
+  return [t0, t1]
+}
+
+/**
+ * One oriented box per spar (its cylinder's bounds: a square section, so a walker meets its flat), placed as
+ * `ternDeckBoxes` places the decks, only where it runs outside her hull's bounds (`hullBox`): a spar's root runs
+ * inside her, along her corridors (folded, `mastLo0` at deck height through the radio room). `placement` gives the
+ * spars' current `at` / `rot` (the sails' pose, `pose()`); without it, the def's own (the sails folded).
+ */
+export function ternSparBoxes(
+  def: EntityDef,
+  pose: { position: readonly number[]; quaternion: readonly number[] },
+  placement?: ReadonlyMap<string, { at: readonly number[]; rot: readonly number[] }>,
+): SectorBox[] {
+  const q = new Quaternion(...(pose.quaternion as Quat))
+  const t = new Vector3(...(pose.position as V3))
+  const hull = hullBox(def)
+  const out: SectorBox[] = []
+  for (const p of def.parts) {
+    if (!TERN_SPARS.includes(p.name)) continue
+    const at = placement?.get(p.name)
+    const b = partObb(at ? { ...p, at: [...at.at] as V3, rot: [...at.rot] as V3 } : p)
+    // its axis (local y) end to end, and the pieces of it outside her hull
+    const ax = new Vector3(0, 1, 0).applyQuaternion(b.quat).multiplyScalar(b.half.y)
+    const a0 = b.center.clone().sub(ax)
+    const a1 = b.center.clone().add(ax)
+    const inside = segmentInBox(a0, a1, hull)
+    const pieces: [number, number][] = inside ? [[0, inside[0]], [inside[1], 1]] : [[0, 1]]
+    for (const [u0, u1] of pieces) {
+      const len = (u1 - u0) * 2 * b.half.y
+      if (len < 0.05) continue
+      const c = a0.clone().lerp(a1, (u0 + u1) / 2).applyQuaternion(q).add(t)
+      const r = q.clone().multiply(b.quat)
+      out.push({ kind: 'wall', center: [c.x, c.y, c.z], half: [b.half.x, len / 2, b.half.z], quat: [r.x, r.y, r.z, r.w], collide: true, walkable: false, hidden: true })
+    }
+  }
   return out
 }
 

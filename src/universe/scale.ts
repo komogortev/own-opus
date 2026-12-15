@@ -134,6 +134,10 @@ export const PLANET_B: PlanetSpec = {
   relief: 0.03, // 105 m
   soiFactor: 8,
   colour: 0xe0734f,
+  // Mars's colours on the toy (owner 2026-12-14: "Why is Mars still colored in Earth's palette?"): its seed drew
+  // 'temperate'; no sea (its lowest ground is the base radius), the 'mars' colours cut on its own spread
+  palette: 'mars-toy',
+  terrain: { seaLevel: 0 },
   orbit: { semiMajorAxis: 225_000, eccentricity: 0.2, period: 240, phase: 2.1, inclination: -0.08 },
   // planet-a's day at Mars's day / Earth's (owner 2026-12-13: "Planet-a's day ×1.03"): at 0.3 rad/s (`TOY_SPIN_PERIOD_S`)
   // its ground ran at 1,050 m/s, faster than orbit, so nothing could land or stand on it (PLAN S4 H4.6)

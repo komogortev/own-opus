@@ -9,12 +9,14 @@
  * Velocities are world (star-centred, inertial) m/s, so a lock reads relative speed without the station frame's turn.
  */
 import { Quaternion, Vector3 } from 'three'
-import type { UniverseFrames } from '@/universe/station'
+import { planetSpinAngle, type UniverseFrames } from '@/universe/station'
+import { landmarksFor } from '@/universe/landmarks'
+import { PLANET_NORTH_Y } from '@/prefabs/planet/generatePlanet'
 import { makePose } from '@/universe/frames'
 import { stationDockingContract } from '@/universe/dockingContract'
 import { bodyWord } from './gaugeReading'
 
-export type TargetClass = 'Star' | 'Planet' | 'Moon' | 'Station' | 'Dock'
+export type TargetClass = 'Star' | 'Planet' | 'Moon' | 'Station' | 'Dock' | 'Place'
 
 export interface Target {
   id: string
@@ -43,6 +45,8 @@ const _p = makePose()
 const _q = makePose()
 const _m = makePose()
 const _qi = new Quaternion()
+const _Y = new Vector3(0, 1, 0)
+const DEG_R = Math.PI / 180
 
 /** World point → station scene, at the station pose `s`. */
 function toScene(world: Vector3, s: { position: Vector3; quaternion: Quaternion }, out: Vector3): Vector3 {
@@ -64,7 +68,20 @@ export function stationPointVelocity(frames: UniverseFrames, stationId: string, 
 }
 
 /** Every target at time `t`. `station`: the station's sphere in its scene. */
-export function bracketTargets(frames: UniverseFrames, stationId: string, station: { center: Vector3; radius: number }, t: number, star?: { radiusM: number }): Target[] {
+/**
+ * A body-frame unit direction from planetocentric latitude (north +) and east longitude, degrees: the game's own convention
+ * (`geoLatDeg` / `geoLonDeg`: north along −Y, east = atan2(z, x)), the one the height maps are sampled in.
+ */
+export function bodyDirection(latDeg: number, lonDeg: number, out = new Vector3()): Vector3 {
+  const a = latDeg * DEG_R, o = lonDeg * DEG_R
+  return out.set(Math.cos(a) * Math.cos(o), PLANET_NORTH_Y * Math.sin(a), Math.cos(a) * Math.sin(o))
+}
+
+/**
+ * Every target: the Sun (given its radius), the bodies, the station and its docks, and, given `placesOn` (the body she is
+ * in the SOI of, on pseudo-real: the mount gates the grade), that body's memorable places (`landmarks.ts`).
+ */
+export function bracketTargets(frames: UniverseFrames, stationId: string, station: { center: Vector3; radius: number }, t: number, star?: { radiusM: number }, placesOn?: string | null): Target[] {
   frames.pose(stationId, t, _m)
   const out: Target[] = []
   // the Sun (owner: "Why is Sun not targetable?"): the frames are star-centred, so it is the origin, still
@@ -80,6 +97,23 @@ export function bracketTargets(frames: UniverseFrames, stationId: string, statio
     frames.pose(b.id, t - H, _q)
     const velocity = _p.position.clone().sub(_q.position).divideScalar(2 * H)
     out.push({ id: b.id, cls: planetIds.has(b.id) ? 'Planet' : 'Moon', name: bodyWord(b.id), scene: toScene(world, _m, new Vector3()), world, velocity, radius: b.radiusM })
+  }
+  const on = placesOn ? frames.bodies.find((b) => b.id === placesOn) : undefined
+  if (on) {
+    // her body's places: on its sphere (lifted 1 m, so its own sphere never hides a near-side one), turned with it; the
+    // far side hidden by the body itself (its sphere among the occluders)
+    const place = (l: { latDeg: number; lonDeg: number }, at: number, outW: Vector3, n: Vector3) => {
+      frames.pose(on.id, at, _p)
+      bodyDirection(l.latDeg, l.lonDeg, n).applyAxisAngle(_Y, planetSpinAngle(on, at))
+      return outW.copy(_p.position).addScaledVector(n, on.radiusM + 1)
+    }
+    const n = new Vector3()
+    landmarksFor(on).forEach((l, i) => {
+      const world = place(l, t, new Vector3(), n)
+      const facing = n.clone().applyQuaternion(_qi.copy(_m.quaternion).invert())
+      const velocity = place(l, t + H, new Vector3(), new Vector3()).sub(place(l, t - H, new Vector3(), new Vector3())).divideScalar(2 * H)
+      out.push({ id: `${on.id}:place-${i}`, cls: 'Place', name: l.name, scene: toScene(world, _m, new Vector3()), world, velocity, radius: 0, facing })
+    })
   }
   const stationWorld = sceneToWorld(station.center, _m, new Vector3())
   const ports = stationDockingContract(stationId).ports
@@ -113,6 +147,8 @@ export interface Tagged {
   px: number
   /** Eye to surface, m. */
   distance: number
+  /** A body too large to bracket: a dot at its centre (or on the screen edge toward it) with its distance, no box. */
+  dot?: boolean
 }
 
 /**
@@ -133,6 +169,11 @@ export function selectBrackets(
    * the screen stay the eye's. Default: the eye.
    */
   from: Vector3 = eye,
+  /**
+   * A body's centre off screen, pinned to the screen's edge toward it (`edgePoint`): given, a body too large to
+   * bracket keeps a dot there (owner: "I'd still want to see perhaps a dot with a distance as a label").
+   */
+  edge?: (p: Vector3) => { x: number; y: number },
 ): Tagged[] {
   const seen = new Map<string, Tagged & { big: boolean }>()
   const bodies = targets.filter((t) => t.cls === 'Star' || t.cls === 'Planet' || t.cls === 'Moon')
@@ -146,7 +187,19 @@ export function selectBrackets(
     seen.set(t.id, { t, x: s?.x ?? NaN, y: s?.y ?? NaN, px, distance, big: px > BRACKETS.maxPx || !s || occluded })
   }
   const list: Tagged[] = []
+  const dots: Tagged[] = []
   for (const g of seen.values()) {
+    // a body too large for a box keeps a dot: at its centre, or on the edge toward it; not one hidden behind another
+    // body; the lock on screen keeps its box as before
+    const body = g.t.cls === 'Star' || g.t.cls === 'Planet' || g.t.cls === 'Moon'
+    // the lock too while its centre is off screen: a dot on the edge with its readout, to be seen and clicked off
+    // (review: a locked edge dot vanished and could not be let go)
+    const dotted = g.t.id === lockId ? !Number.isFinite(g.x) && !!edge : g.px > BRACKETS.maxPx
+    if (body && dotted && !bodies.some((b) => b !== g.t && blocks(eye, g.t.scene, b.scene, b.radius))) {
+      const at = edge?.(g.t.scene) ?? (Number.isFinite(g.x) ? g : undefined) // held inside the label's margin
+      if (at) dots.push({ t: g.t, x: at.x, y: at.y, px: g.px, distance: g.distance, dot: true })
+      continue
+    }
     if (!Number.isFinite(g.x)) continue
     if (g.t.under && !(seen.get(g.t.under)?.big ?? true) && g.t.id !== lockId) continue // the parent's bracket stands for it
     if (g.t.id === lockId) {
@@ -162,7 +215,7 @@ export function selectBrackets(
   // the dock she heads for lay at its centre on screen and lost its bracket; the station's box is wide, its label far)
   const kin = (a: Target, b: Target) => a.under === b.id || b.under === a.id
   for (const g of list) if (!kept.some((k) => !kin(k.t, g.t) && Math.hypot(k.x - g.x, k.y - g.y) < BRACKETS.overlapPx)) kept.push(g)
-  return kept.slice(0, BRACKETS.max).map(({ t, x, y, px, distance }) => ({ t, x, y, px, distance }))
+  return [...kept.slice(0, BRACKETS.max).map(({ t, x, y, px, distance }) => ({ t, x, y, px, distance })), ...dots] // dots apart: one per body
 }
 
 /** A one-sided target seen from behind (a dock on the station's far side). */

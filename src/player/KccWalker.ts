@@ -44,6 +44,11 @@ export interface WalkInput {
   boost?: number
 }
 
+/**
+ * Ground within this below his feet, as he leaves the ground, keeps him steering until he lands (a riser, a tread's
+ * lip, a flight run down), m [proposal]: above the station's step rise; off a ledge the ground under him is farther.
+ */
+export const AIR_REACH_M = 0.5
 /** How far below the feet a walkable surface still counts as the tread he stands on (slope limit), m [proposal]. */
 export const TREAD_REACH = 0.1
 
@@ -88,6 +93,13 @@ export abstract class KccWalker {
    * Set by `CharacterPawn`; NPC walkers keep it false.
    */
   stopOnRelease = false
+  /**
+   * Steering in the air (the build before). Off (default; owner 2026-12-14: "Once I jump and it is long until I land, and
+   * I can keep walking during the flight, which should not affect my speed"; asked whether to freeze it: "Yes, freeze
+   * it"): airborne (the last step left him neither grounded nor on the skin: a jump, or off a ledge) his velocity across
+   * the ground keeps its take-off value; W/A/S/D and run act again once he lands. His heading (the camera) still turns.
+   */
+  airControl = false
   /** Velocity ⟂ up, m/s. */
   readonly velocity = new Vector3()
   /** Settle the controller's skin on grounded steps (`SKIN_SETTLE_M`). Off = the H4.1 known positive (the pops). */
@@ -196,12 +208,15 @@ export abstract class KccWalker {
     this.target.multiplyScalar(speed)
     // Parallel transport: keep the velocity on the current plane ⟂ up.
     this.velocity.addScaledVector(this.up, -this.velocity.dot(this.up))
-    const rate = this.target.lengthSq() > 0 ? this.accel : this.stopOnRelease ? Infinity : this.decel
-    this.steer.subVectors(this.target, this.velocity)
-    const dv = this.steer.length()
-    const maxDv = rate * dt
-    if (dv > maxDv) this.steer.multiplyScalar(maxDv / dv)
-    this.velocity.add(this.steer)
+    // airborne (`airControl` off): no steering; the velocity keeps its take-off value
+    if (!this.airborne()) {
+      const rate = this.target.lengthSq() > 0 ? this.accel : this.stopOnRelease ? Infinity : this.decel
+      this.steer.subVectors(this.target, this.velocity)
+      const dv = this.steer.length()
+      const maxDv = rate * dt
+      if (dv > maxDv) this.steer.multiplyScalar(maxDv / dv)
+      this.velocity.add(this.steer)
+    }
 
     this.desired.copy(this.velocity).multiplyScalar(dt).addScaledVector(this.up, -this.fallSpeed * dt)
     // On the skin: lay the move along the ground he stands on (its normal from last step's settle), so the controller
@@ -232,6 +247,30 @@ export abstract class KccWalker {
     const below = this.depthBelowGround()
     if (below > this.worstBelow) this.worstBelow = below
     if (below > this.fallThroughTolerance) this.fallThroughSteps++
+  }
+
+  /**
+   * In the air for steering (`airControl` off). Decided once, on the first step he is neither grounded nor on the skin,
+   * and held until he lands: rising (a jump), or no ground within `AIR_REACH_M` straight below his feet (off a ledge),
+   * is the air; a tread within it is the stairs (a riser, a tread's lip, a sprint down a flight that leaves the treads):
+   * he steers there as on the ground.
+   */
+  private airborne(): boolean {
+    if (this.airControl || this.grounded || this.onSkin) {
+      this.airState = 'none'
+      return false
+    }
+    if (this.airState === 'none') {
+      const below = this.mover.groundNormal(this.physPosition(), this.up, this.footOffset + AIR_REACH_M, this.groundN)
+      this.airState = this.fallSpeed < 0 || !below ? 'air' : 'stairs'
+    }
+    return this.airState === 'air'
+  }
+  /** Since he left the ground: 'air' (no steering), 'stairs' (steering), 'none' (on the ground; reset by a placement). */
+  protected airState: 'none' | 'air' | 'stairs' = 'none'
+  /** True while he is in the air for steering (`airborne`). */
+  get inAir(): boolean {
+    return this.airState === 'air'
   }
 
   /**

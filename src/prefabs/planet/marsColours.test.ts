@@ -43,8 +43,46 @@ describe('Mars has its own colours', () => {
     expect(notRust(unnamed)).toBeGreaterThan(10)
   })
 
-  it('the toy keeps its seeded draw (fork B4: toy unchanged)', () => {
-    expect(generatePlanet(TOY.planets[1]!.seed, planetParams(TOY.planets[1]!, 1)).paletteName).toBe('temperate')
+  // Owner 2026-12-14, flying the toy: "Why is Mars still colored in Earth's palette?" (fork B4 had kept the toy unchanged)
+  it("known positive: toy planet-b as main had it (no palette, the seed's sea) draws temperate, green and blue", () => {
+    const spec = TOY.planets[1]!
+    const before = generatePlanet(spec.seed, planetParams({ ...spec, palette: undefined, terrain: undefined }, 1))
+    expect(before.paletteName).toBe('temperate')
+    expect(before.terrain.seaLevel).toBe(0.5)
+    expect(notRust(before)).toBeGreaterThan(10)
+  })
+
+  it("toy planet-b is Mars: its own cut of the 'mars' colours ('mars-toy'), red-brown everywhere, no sea", () => {
+    const spec = TOY.planets[1]!
+    const mars = generatePlanet(spec.seed, planetParams(spec, 1))
+    expect(mars.paletteName).toBe('mars-toy')
+    expect(mars.terrain.seaLevel).toBe(0)
+    expect(notRust(mars)).toBe(0)
+    expect(presetNamed('mars-toy').water).toEqual([])
+    // the same six colours as pseudo-real Mars, in the same order
+    expect(presetNamed('mars-toy').land.map(([, c]) => c)).toEqual(presetNamed('mars').land.map(([, c]) => c))
+  })
+
+  it("toy planet-b's bands cover its ground in Mars's shares (the 'mars' preset's comment), within a few points", () => {
+    const spec = TOY.planets[1]!
+    const mars = generatePlanet(spec.seed, planetParams(spec, 1))
+    const stops = paletteFromPreset(presetNamed('mars-toy'), 0).map((x) => x.at)
+    const count = new Array(stops.length).fill(0)
+    const N = 20_000
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (2 * (i + 0.5)) / N
+      const r = Math.sqrt(1 - y * y)
+      const t = i * 2.399963 // golden angle: even samples over the sphere
+      const e = mars.elevationAt({ x: r * Math.cos(t), y, z: r * Math.sin(t) })
+      let k = 0
+      while (k + 1 < stops.length && e >= stops[k + 1]!) k++
+      count[k]++
+    }
+    const share = count.map((c) => (100 * c) / N)
+    console.info(`[toy mars] band shares basin / plains / rust / highland / plateau / summit: ${share.map((x) => x.toFixed(1)).join(' / ')} %`)
+    // Mars (MOLA): ≈ 1 / 34 / 22 / 36 / 7 / 1 %; the toy's noise clamps ≈ 2.5 % of its ground at the floor, ≈ 3.3 % at the top
+    const MARS = [1, 34, 22, 36, 7, 1]
+    share.forEach((x, k) => expect(Math.abs(x - MARS[k]!)).toBeLessThan(4))
   })
 
   it('known positive: the band check rejects green, blue, and blue over green', () => {

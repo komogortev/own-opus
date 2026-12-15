@@ -74,17 +74,24 @@ describe('R5 her orbit line at the helm', () => {
     r.dispose()
   })
 
-  it('predicted again at most every PATH_EVERY_MS, at once when her hold changes (KP: a frame later the old path stands)', () => {
+  it('predicted again at most every PATH_EVERY_MS, at once when her hold changes; between, only its start follows her every frame (the flicker: it lagged her up to 11 px)', () => {
     const r = rig()
     r.frame()
-    const line = r.holder()!.children[0] as unknown as { geometry: { getAttribute(n: string): { getX(i: number): number } } }
-    const x0 = line.geometry.getAttribute('position').getX(0)
+    const line = r.holder()!.children[0] as unknown as { geometry: { getAttribute(n: string): { getX(i: number): number; needsUpdate: boolean; version: number } } }
+    const pos = () => line.geometry.getAttribute('position')
+    const x0 = pos().getX(0)
+    const x1 = pos().getX(1)
     r.rel.x += 500
-    r.frame() // 16 ms on: the old path stands
-    expect(line.geometry.getAttribute('position').getX(0)).toBe(x0)
+    const v = pos().version
+    r.frame() // 16 ms on: the path stands, its start is on her
+    expect(pos().getX(0)).toBe(x0 + 500)
+    expect(pos().getX(1)).toBe(x1) // not predicted again
+    expect(pos().version).toBeGreaterThan(v) // uploaded
     r.wall.t += PATH_EVERY_MS
+    r.rel.x += 300
     r.frame()
-    expect(line.geometry.getAttribute('position').getX(0)).toBe(x0 + 500)
+    expect(pos().getX(0)).toBe(x0 + 800)
+    expect(pos().getX(1)).not.toBe(x1) // predicted again from her new place
     r.pilot.steeredBy = 'ground' // a hold change: at once
     r.frame()
     expect(r.holder()!.visible).toBe(false)

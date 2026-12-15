@@ -20,6 +20,7 @@
  * not run.
  */
 import { Euler, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
+import { CAMERA_GROUND_M, boomOverGround } from '@/universe/groundClamp'
 import { GROUND_REACH_M, Ship, approachLimit, slideLimit, type ShipInput } from '@/vehicles/Ship'
 import { TERN_SLOW_MS, flatGround, ternCap, ternShipSpec, type SpeedClass } from '@/vehicles/tern'
 import { shipFill } from '@/vehicles/speedShare'
@@ -66,6 +67,30 @@ export { GROUND_REACH_M } from '@/vehicles/Ship'
  * prolongated v leveling lands tern keel down"): no levelling of its own, a long V lands her keel down [proposal 15°/s].
  */
 export const LEVEL_RATE = (15 * Math.PI) / 180
+/**
+ * The landing level assist (owner 2026-12-14, flying the readouts dev server: "while connecting at low speeds during the landing procedure.
+ * Autocorrect the position of the deck with a keel to bottom"): within this height of the ground and under
+ * `LEVEL_ASSIST_MS` across it, her up turns to the local vertical at `LEVEL_RATE`, V held or not [proposal 50 m]. Gravity's
+ * vertical, not the slope's normal.
+ */
+export const LEVEL_ASSIST_M = 50
+/**
+ * Her speed against the ground under which the assist acts, m/s [proposal]: above the altitude cap's 20 m/s at
+ * `LEVEL_ASSIST_M` (0.4 × height), so a capped approach is levelled all the way down; a pass across the ground faster
+ * than this is not a landing.
+ */
+export const LEVEL_ASSIST_MS = 25
+/**
+ * The assist acts only while she closes on the ground at least this fast, m/s [proposal]: a landing, not a hover or a
+ * lift-off (review: there his pitched nose, Shift and W would be levelled out from under him).
+ */
+export const LEVEL_ASSIST_CLOSING_MS = 0.5
+/**
+ * Stuck in the ground (owner 2026-12-14, lifting off toy Mars: "I got stuck in a Mars mesh upside down"): a hull vertex
+ * deeper than this inside the terrain sets her on the surface keel down (`BenchPilot.groundRecover`), m [proposal]:
+ * past the keep's own allowance (`KEEP_INTO_M`, 2 m), so a touchdown never trips it.
+ */
+export const GROUND_RECOVER_M = 2.5
 export const YARD: PilotWhere = { floorY: 0, groundY: 0, mountsInCraft: true }
 const _t = new Vector3()
 const _f = new Vector3()
@@ -82,6 +107,10 @@ const _q4 = new Quaternion()
 const _u = new Vector3()
 const _r2 = new Vector3()
 const _gv = new Vector3()
+const _ch = new Vector3()
+const _ca = new Vector3()
+/** The helm chase's ground-clamp anchor: her middle, this share of her length up her own up from her origin. */
+const CAM_ANCHOR_K = 0.1
 const _gr = new Vector3()
 const _gw = new Vector3()
 const _cq = new Quaternion()
@@ -106,6 +135,15 @@ export class BenchPilot implements Slottable {
   falcon: 'down' | 'all' | 'off' = 'down'
   /** V is live this step (armed, locked to a body): `step` sets her caps for it (`falcon`). */
   private descending = false
+  /**
+   * Shift mirrors V (owner 2026-12-14, lifting off Mars: "What's up with the speeds on shift"; offered "Shift mirrors V":
+   * "Yes, mirror V"): while Shift is live and she is locked to a body, her way up (her outward part alone,
+   * `ShipSpec.upCap`) obeys the full cap, the altitude cap, whatever her sails. Off = the known positive (the build
+   * before: folded, Shift held her to `TERN_SLOW_MS`).
+   */
+  falconUp = true
+  /** Shift is live this step (armed, locked to a body): `step` sets her up cap for it (`falconUp`). */
+  private climbing = false
   /**
    * False from `holdUntilLetGo` until every movement key is up (thrust, `vertical`, `descend`): keys held as he took
    * the helm do not fly her (owner 2026-12-13, flying H4.6: "I was using shift as run on ship and it does lift instead";
@@ -142,6 +180,7 @@ export class BenchPilot implements Slottable {
     const f = where.frame
     const ground = [flatGround(where.groundY)]
     this.ship = new Ship(f ? () => f.attractors() : () => ground, ternShipSpec(length))
+    if (f?.keeps) this.ship.keeps = () => f.keeps!()
     this.placeShip(new Vector3())
   }
 
@@ -236,6 +275,7 @@ export class BenchPilot implements Slottable {
     // V pulls toward her planet's centre: locked to one (between planets, H4.6, there is none to descend to)
     const down = live && this.descend && this.where.frame !== undefined && this.ship.frame !== null && this.ship.rel.lengthSq() > 0
     this.descending = down
+    this.climbing = this.falconUp && live && this.vertical > 0 && this.where.frame !== undefined && this.ship.frame !== null && this.ship.rel.lengthSq() > 0
     if (thrust.lengthSq() > 1e-12 || down) this.autopilot = 'off' // his hands on the keys take it back
     else if (this.autopilot !== 'off') return void this.flyAutopilot(dt)
     if (thrust.lengthSq() > 1) thrust.normalize()
@@ -326,6 +366,15 @@ export class BenchPilot implements Slottable {
     this.camTarget.lerp(target, k)
     const camPos = _p.copy(this.camPos).add(at)
     const camTarget = _g.copy(this.camTarget).add(at)
+    // over the ground (owner 2026-12-14: "I should not be seeing through the plenitude"): the boom from her middle
+    // (`CAM_ANCHOR_K` of her length up her own up: her group's origin sits low in her hull, landed 0.7 m in the ground)
+    // pulled in until the camera stands `CAMERA_GROUND_M` over the ground under it; before, mouse up put it ~180 m in
+    const s = this.ship
+    if (this.groundCamera && this.where.frame && s.ground && s.frame && s.altitude <= GROUND_REACH_M) {
+      // her own up (the chase's is the levelled view's: held by the station, it can point into the ground)
+      const anchor = _ca.set(0, 1, 0).applyQuaternion(this.craft.quaternion).multiplyScalar(this.length * CAM_ANCHOR_K).add(at)
+      boomOverGround(anchor, camPos, this.camHeight, CAMERA_GROUND_M)
+    }
     if (!this.where.mountsInCraft) {
       out.position.copy(camPos)
       out.target.copy(camTarget)
@@ -365,7 +414,8 @@ export class BenchPilot implements Slottable {
     // inward, to her V cap while one is set (main 8f86d64, `ShipSpec.downCap`)
     const rHat = s.frame && s.rel.lengthSq() > 0 ? _gr.copy(s.rel).normalize() : null
     const capDown = s.spec.downCap && s.frame ? speedCap(s.altitude, s.spec.downCap) : s.cap
-    const fill = shipFill(_gv, s.cap, s.reference ? s.cap : s.capTangential, rHat, capDown)
+    const capUp = s.spec.upCap && s.frame ? speedCap(s.altitude, s.spec.upCap) : s.cap // outward, Shift's (mirroring V)
+    const fill = shipFill(_gv, s.cap, s.reference ? s.cap : s.capTangential, rHat, capDown, capUp)
     const g = s.ground
     if (!g || !s.frame || !s.approach || s.rel.lengthSq() === 0) return fill
     const up = _gr.copy(s.rel).normalize()
@@ -403,11 +453,13 @@ export class BenchPilot implements Slottable {
   /**
    * The gauge's gear word for the cap in force on the last step (merge of 8f86d64: folded on V her way down runs to the
    * full cap, so "Folded" there would name the wrong limit): 'vdown' while V's fast inward cap differs from her own,
-   * else 'folded' under the manoeuvring cap, 'sails' under the full one.
+   * 'vup' likewise while Shift's fast outward cap does (Shift mirrors V), else 'folded' under the manoeuvring cap, 'sails'
+   * under the full one.
    */
-  gaugeGear(): 'folded' | 'sails' | 'vdown' {
+  gaugeGear(): 'folded' | 'sails' | 'vdown' | 'vup' {
     const s = this.ship
     if (s.spec.downCap && s.spec.downCap.max !== s.spec.cap.max) return 'vdown'
+    if (s.spec.upCap && s.spec.upCap.max !== s.spec.cap.max) return 'vup' // Shift mirroring V
     return s.spec.cap.max <= TERN_SLOW_MS ? 'folded' : 'sails'
   }
 
@@ -453,6 +505,8 @@ export class BenchPilot implements Slottable {
     this.ship.spec.cap = ternCap(v === 'all' ? 'full' : this.speedClass())
     this.ship.spec.downCap = v === 'down' ? ternCap('full') : undefined
     this.descending = false // set again by the next `applyInput` that has V live (the autopilot and `idle` do not)
+    this.ship.spec.upCap = this.climbing ? ternCap('full') : undefined
+    this.climbing = false // likewise for Shift
     const f = this.where.frame
     if (f) {
       this.aim(dt) // the carrier turns: her heading in the flight frame follows the view held in the craft's frame
@@ -467,6 +521,7 @@ export class BenchPilot implements Slottable {
     const touchdowns = this.ship.touchdowns
     this.ship.update(dt, input)
     this.lastDt = dt
+    this.recoverFromGround()
     if (this.ship.touchdowns > touchdowns && !this.descend) {
       this.smashes++
       this.onSmash?.()
@@ -509,16 +564,132 @@ export class BenchPilot implements Slottable {
    * (`LEVEL_RATE`); it holds when V is let go, and eases back to none within the station's reach (she docks square).
    */
   readonly level = new Quaternion()
+  /** The landing level assist on (default). Off = the known positive: the build before, levelled only by V. */
+  levelAssist = true
+
+  /**
+   * Landed, her aim turns as she does (stuck in the ground, owner 2026-12-14): with the ground's spin, and not with the
+   * station's turn. Before, landed she turned with the ground while her target (`level · station attitude · view`) went
+   * on with the station (toy 0.77°/s): at lift-off, minutes later, the hull swung to it at her turn rate beside the
+   * ground, over and into it. The mouse still turns the aim (and the chase camera) as in flight. Off = the known positive.
+   */
+  pinLanded = true
+  /** Her hull and the station's attitude at the last landed aim (`pinLanded`); `landedHold` false = none yet. */
+  private readonly landedHull = new Quaternion()
+  private readonly landedToFlight = new Quaternion()
+  private landedHold = false
+  /**
+   * Landed with her hull inside the ground (`GROUND_RECOVER_M`) or upside down, she is set on the surface keel down at
+   * once, at rest on it, so Shift lifts her (stuck in the ground). In flight a hull that deep is only pushed out, her
+   * speed into the ground taken off. Off = the known positive: Shift (her own up) pushed her in.
+   */
+  groundRecover = true
+  /** The helm chase's ground clamp (`boomOverGround`). Off = the known positive: mouse up put it under the ground. */
+  groundCamera = true
+  /** A point in the craft's parent frame: its height over her ground, m. */
+  private readonly camHeight = (p: Vector3): number => {
+    const s = this.ship
+    const r = _ch.copy(p)
+    this.where.frame!.toFlight(r)
+    if (s.frame) r.sub(s.frame.position)
+    return r.length() - s.ground!.radiusUnder(r)
+  }
+
+  /** Times `groundRecover` set her on the surface. */
+  recoveries = 0
+
+  /** Sets the levelling so her aim (`level · toFlight · view`) is her hull's attitude. */
+  private pinToHull(toFlight: Quaternion): void {
+    const aimNoLevel = _q4.copy(toFlight).multiply(this.view)
+    this.level.copy(this.ship.object.quaternion).multiply(aimNoLevel.invert())
+  }
+
+  /**
+   * Landed (`pinLanded`): carries her aim with her hull's own turn since the last aim (the ground's spin) and takes the
+   * station's turn back out (level' = Δhull · level · toFlight₀ · toFlight⁻¹), so with the view held the aim stays put
+   * on her; a mouse turn still turns it.
+   */
+  private holdLanded(toFlight: Quaternion): void {
+    const hull = this.ship.object.quaternion
+    if (this.landedHold) {
+      this.level.premultiply(_q4.copy(this.landedHull).invert().premultiply(hull))
+      this.level.multiply(_q4.copy(toFlight).invert().premultiply(this.landedToFlight))
+    }
+    this.landedHull.copy(hull)
+    this.landedToFlight.copy(toFlight)
+    this.landedHold = true
+  }
+
+  /** Buried or upturned on the ground: set her on its surface (`groundRecover`); landed, keel down and at rest. */
+  private recoverFromGround(): void {
+    const s = this.ship
+    const g = s.ground
+    const f = this.where.frame
+    if (!this.groundRecover || !g?.depth || !f || !s.frame || s.rel.lengthSq() === 0) return
+    const up = _r2.copy(s.rel).normalize()
+    const hullUp = _u.set(0, 1, 0).applyQuaternion(s.object.quaternion)
+    const upturned = s.landed && hullUp.dot(up) < 0
+    // her hull can reach the ground only within her length of it (the depth walks every hull point)
+    const near = s.altitude <= this.length + GROUND_RECOVER_M
+    if (!upturned && !(near && g.depth(s.rel, s.object.quaternion) > GROUND_RECOVER_M)) return
+    const q = _q3.copy(s.object.quaternion)
+    if (s.landed) {
+      // landed: keel down, the shortest turn from her up to the local vertical (her heading kept), at once
+      q.premultiply(_q4.setFromUnitVectors(hullUp, up))
+      if (hullUp.dot(up) < -0.9999) q.copy(s.object.quaternion).premultiply(_q4.setFromAxisAngle(_r.set(1, 0, 0).applyQuaternion(s.object.quaternion), Math.PI))
+      s.snapOrientation(q)
+      this.pinToHull(f.craftToFlightRotation(_q2))
+      this.landedHold = false
+    }
+    // out onto the surface: raised along the up until no hull point is inside (bisection on the lift)
+    const p0 = _p.copy(s.rel)
+    let lo = 0
+    let hi = Math.max(1, g.depth(p0, q)) + 1
+    while (g.depth(_g.copy(p0).addScaledVector(up, hi), q) > 0 && hi < 1e5) hi *= 2
+    for (let k = 0; k < 24; k++) {
+      const m = (lo + hi) / 2
+      if (g.depth(_g.copy(p0).addScaledVector(up, m), q) > 0) lo = m
+      else hi = m
+    }
+    s.rel.copy(p0).addScaledVector(up, hi)
+    if (s.landed) {
+      // at rest on the ground
+      if (g.velocity) g.velocity(s.rel, s.vel)
+      else s.vel.set(0, 0, 0)
+    } else {
+      // in flight (a turn through a ridge: the hull sweep checks her move, not her turn): her speed into the ground
+      // is taken off, the rest kept; she flies on, no touchdown (her attitude is his)
+      const gv = g.velocity ? g.velocity(s.rel, _gv) : _gv.set(0, 0, 0)
+      const into = _r.copy(s.vel).sub(gv).dot(up)
+      if (into < 0) s.vel.addScaledVector(up, -into)
+    }
+    this.recoveries++
+    if (s.landed) this.settle()
+  }
+
+  /** Low, slow and closing on the ground, not landed: the landing level assist acts (`LEVEL_ASSIST_M`, `_MS`, `_CLOSING_MS`). */
+  private assistsLevel(): boolean {
+    const s = this.ship
+    const g = s.ground
+    if (!this.levelAssist || s.landed || !g?.velocity || s.altitude > LEVEL_ASSIST_M) return false
+    if (this.carrierKind() !== 'ground') return false
+    const rel = g.velocity(s.rel, _gv).sub(s.vel).negate() // her velocity against the ground
+    const closing = -rel.dot(_r2.copy(s.rel).normalize())
+    return closing >= LEVEL_ASSIST_CLOSING_MS && rel.length() <= LEVEL_ASSIST_MS
+  }
 
   private aim(dt = 0): void {
     this.view.setFromEuler(_e.set(this.pitch, this.yaw, 0, 'YXZ'))
     const f = this.where.frame
     if (f && dt > 0) {
       const toFlight = f.craftToFlightRotation(_q2)
-      if (this.carrierKind() === 'station') this.level.rotateTowards(_q3.identity(), LEVEL_RATE * dt)
-      else if (this.descend && this.ship.frame && this.ship.rel.lengthSq() > 0) {
+      const holding = this.pinLanded && this.ship.landed && !!this.ship.ground
+      if (!holding) this.landedHold = false
+      if (holding) this.holdLanded(toFlight) // she lifts off as she sat
+      else if (this.carrierKind() === 'station') this.level.rotateTowards(_q3.identity(), LEVEL_RATE * dt)
+      else if ((this.descend || this.assistsLevel()) && this.ship.frame && this.ship.rel.lengthSq() > 0) {
         // the turn that takes her up as the view holds it (pitch included: a long V lands her keel down whatever the
-        // view's pitch, review of H4.4) onto the radial out
+        // view's pitch, review of H4.4) onto the radial out; V held, or low and slow over the ground (the assist)
         const up = _u.set(0, 1, 0).applyQuaternion(_q4.copy(toFlight).multiply(this.view))
         const goal = _q3.setFromUnitVectors(up, _r2.copy(this.ship.rel).normalize())
         this.level.rotateTowards(goal, LEVEL_RATE * dt)

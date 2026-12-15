@@ -83,6 +83,23 @@ const NAMED_PRESETS: readonly Preset[] = [
     ],
   },
   {
+    // Toy Mars (planet-b; owner 2026-12-14, flying the toy: "Why is Mars still colored in Earth's palette?"): the 'mars'
+    // colours re-cut on the toy's noise elevation (seed 4, no sea: `seaLevel` 0), whose spread is not MOLA's: centred
+    // near 0.5 and clamped at both ends (≈ 2.5 % of its ground at 0, ≈ 3.3 % at 1; 40,000 even samples). Stops at the
+    // toy's quantiles for Mars's band shares (≈ 1 / 34 / 22 / 36 / 7 / 1 %): 0.01 the floor's flats only, 0.39 ≈ 35 %,
+    // 0.54 ≈ 57 %, 0.9 ≈ 93 %, 0.99 the clamped tops.
+    name: 'mars-toy',
+    water: [],
+    land: [
+      [0, PALETTE['planet.mars.basin']],
+      [0.01, PALETTE['planet.mars.plains']],
+      [0.39, PALETTE['planet.mars.rust']],
+      [0.54, PALETTE['planet.mars.highland']],
+      [0.9, PALETTE['planet.mars.plateau']],
+      [0.99, PALETTE['planet.mars.summit']],
+    ],
+  },
+  {
     name: 'moon',
     water: [[0, PALETTE['tmpl.ext.module']], [0.6, PALETTE['tmpl.panelB']]],
     land: [[0, PALETTE['street.stone']], [0.4, PALETTE['tmpl.deco.stone']], [0.8, PALETTE['tmpl.panel']]],

@@ -7,10 +7,13 @@
  * The mount is in the planet's body frame (planet-centred metres). A holder that draws in another frame (the station
  * scene) converts it. The spec's director does not exist yet (C0–C4 unbuilt): the pawn sits under the rig alone.
  */
+import { CAMERA_GROUND_M, boomOverGround } from '@/universe/groundClamp'
 import { Vector3 } from 'three'
 import { FEEL } from '@/universe/feel'
 import type { PlanetDescriptor } from '@/prefabs/planet/types'
 import type { SphereWalker, WalkInput } from './SphereWalker'
+
+const _gc = new Vector3()
 
 /**
  * The rig's shapes (`player/CameraRig`: `CameraMount`, `RigInput`), restated: layers rank below player
@@ -79,6 +82,10 @@ export class SurfacePawn {
     this.pitch = Math.max(SURFACE_PITCH_MIN, Math.min(SURFACE_PITCH_MAX, this.pitch + dy * this.lookPerPx))
   }
 
+  /** The chase's ground clamp (`boomOverGround`). Off = no clamp at all (a test's known positive). */
+  groundCamera = true
+  private readonly groundHeight = (p: Vector3) => p.length() - this.desc.surfaceRadiusAt(_gc.copy(p).normalize())
+
   /** No wheel zoom (owner 2026-12-05: zoom only by dialogue or cinematic direction). */
   zoom(): void {}
 
@@ -99,11 +106,10 @@ export class SurfacePawn {
       this.camPos.copy(desired)
       this.camTarget.copy(target)
     }
-    // Keep the camera above the ground it looks over.
-    const camDir = this.camPos.clone().normalize()
-    const floor = this.desc.surfaceRadiusAt(camDir) + 0.6
-    if (this.camPos.length() < floor) this.camPos.copy(camDir.multiplyScalar(floor))
+    // Keep the camera above the ground it looks over: the boom from his head pulled in (owner 2026-12-14, "don't allow
+    // camera to hop inside the sphere"; before, a radial lift: it kept the height but could stand beyond a rise)
     out.position.copy(this.camPos)
+    if (this.groundCamera) boomOverGround(this.camTarget, this.camPos, this.groundHeight, CAMERA_GROUND_M, out.position)
     out.target.copy(this.camTarget)
     out.up.copy(w.up)
     return out

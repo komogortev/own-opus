@@ -18,6 +18,8 @@ export interface BracketView {
   size: number
   /** The lock's line ("312 m/s · 1 min 04 s"), or null. */
   lock: string | null
+  /** A dot, no corners: a body too large to bracket. */
+  dot?: boolean
 }
 
 /** The smallest box, px (also the click's reach round a small one). */
@@ -34,6 +36,10 @@ function box(): HTMLDivElement {
     k.style.cssText = `position:absolute;width:7px;height:7px;border:0 solid currentColor;${c};filter:drop-shadow(0 0 1px ${cssPaint('hud.outline')}) drop-shadow(0 0 1px ${cssPaint('hud.outline')})`
     el.appendChild(k)
   }
+  const dot = document.createElement('div')
+  dot.dataset.dot = ''
+  dot.style.cssText = `position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:currentColor;display:none;box-shadow:0 0 0 1px ${cssPaint('hud.outline')}`
+  el.appendChild(dot)
   const label = document.createElement('div')
   label.dataset.label = ''
   label.style.cssText = `position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:3px;white-space:nowrap;font:600 11px system-ui,sans-serif;text-align:center;text-shadow:0 0 3px ${cssPaint('hud.outline')},0 0 2px ${cssPaint('hud.outline')}`
@@ -73,6 +79,8 @@ export function mountBrackets(container: HTMLElement, max: number): Brackets {
         el.style.height = `${s}px`
         el.style.transform = `translate(${(v.x - s / 2).toFixed(1)}px,${(v.y - s / 2).toFixed(1)}px)`
         el.style.color = cssPaint(v.lock !== null ? 'hud.gauge' : 'hud.wind')
+        el.querySelector<HTMLElement>('[data-dot]')!.style.display = v.dot ? '' : 'none'
+        for (const k of el.querySelectorAll<HTMLElement>('[data-corner]')) k.style.display = v.dot ? 'none' : ''
         const text = v.lock !== null ? `${v.label}\n${v.lock}` : v.label
         const label = el.querySelector<HTMLElement>('[data-label]')!
         label.style.whiteSpace = 'pre'

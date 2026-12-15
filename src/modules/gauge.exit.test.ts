@@ -160,12 +160,13 @@ async function foldedOnV(profile: ScaleProfile) {
   helmCam.updateProjectionMatrix()
   const project = (q: Vector3) => projectPoint(helmCam, q, W, Hh)
   const pxPerRad = (cam.projectionMatrix.elements[5]! * Hh) / 2
-  const tagged = selectBrackets(tgs, cam.position, project, pxPerRad)
+  // boxes only: a body too large for one keeps a dot (owner, after the Moon lost its label), counted apart
+  const tagged = selectBrackets(tgs, cam.position, project, pxPerRad).filter((g) => !g.dot)
   const moonCam = helmCam.clone()
   moonCam.lookAt(tgs.find((g) => g.cls === 'Moon')!.scene)
   moonCam.updateMatrixWorld()
   const projectMoon = (q: Vector3) => projectPoint(moonCam, q, W, Hh)
-  const towardMoon = selectBrackets(tgs, moonCam.position, projectMoon, pxPerRad)
+  const towardMoon = selectBrackets(tgs, moonCam.position, projectMoon, pxPerRad).filter((g) => !g.dot)
   const moonLocked = selectBrackets(tgs, moonCam.position, projectMoon, pxPerRad, tgs.find((g) => g.cls === 'Moon')!.id).find((g) => g.t.cls === 'Moon')
   const underHer = selectBrackets(tgs, cam.position, () => ({ x: 1, y: 1 }), pxPerRad, planet.id)[0]
   const moon = tgs.find((g) => g.cls === 'Moon')!

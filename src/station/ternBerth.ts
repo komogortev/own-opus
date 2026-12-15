@@ -12,7 +12,7 @@ import { worldPause } from '@/universe/pause'
 import { Quaternion, Vector3, type Object3D, type Texture } from 'three'
 import type { EntityDef } from '@/entities/types'
 import { PoseClock, assetFromModule } from '@/entities/asset'
-import type { PoseSet } from '@/entities/pose'
+import { pose as posePlacement, type PoseSet } from '@/entities/pose'
 import { assetMaterials, mountAsset, type Paint } from '@/entities/mountAsset'
 import { stationDockingContract, type DockPort } from '@/universe/dockingContract'
 import type { CarriedFrame } from '@/universe/frames'
@@ -133,6 +133,11 @@ export interface TernBerthMount {
   setGrounded(grounded: boolean): void
   /** Whether the boards are down now. */
   readonly boardsDown: boolean
+  /**
+   * The sails' parts as posed now (`at` / `rot` per part, `pose()`), for the spars' walk boxes (`ternSparBoxes`), and a
+   * key that changes when they move; undefined before `ready`.
+   */
+  sparPose(now?: number): { key: string; placement: ReadonlyMap<string, { at: readonly number[]; rot: readonly number[] }> } | undefined
   /** After `ready`: the draft's LOD0 def and its doors (for the walk colliders, `ternWalk.ts`). */
   readonly loaded: { def: EntityDef; doors: readonly { name: string; center: readonly number[] }[]; group: Object3D } | undefined
   dispose(): void
@@ -204,6 +209,12 @@ export function mountTernBerth(parent: Object3D, ramp: Texture): TernBerthMount 
     },
     sails(now = worldPause.now()) {
       return sailSet ? clock.state(sailSet, now) : { pose: TERN_FOLDED }
+    },
+    sparPose(now = worldPause.now()) {
+      if (!sailSet || !loaded) return undefined
+      const st = clock.state(sailSet, now)
+      const [from, to, t] = 'pose' in st ? [st.pose, st.pose, 1] : [st.from, st.to, st.t]
+      return { key: `${from}>${to}@${t.toFixed(3)}`, placement: posePlacement(sailSet, loaded.def.parts, from, to, t) }
     },
     framePoses(now = worldPause.now(), c = clock) { // the world clock: the sails stand while paused
       poses(now, c)

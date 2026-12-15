@@ -11,6 +11,7 @@ import type { BenchPilot } from '@/forge/pilot'
 import type { StationLayer } from '@/station/StationLayer'
 import { mountFlightMarkers, type MarkersReading, type ScreenPoint } from '@/ui/flightMarkers'
 import { formatDistance, groundHit, meshHit } from './aimDistance'
+import { aimReal, realLabelsCached } from './realDistance'
 import type { DescentView } from './descentView'
 import { CUE } from './motionCue'
 import { worldPause } from '@/universe/pause'
@@ -64,17 +65,22 @@ export function aimRay(eye: PerspectiveCamera, origin: Vector3, dir: Vector3): v
   dir.copy(ray.ray.direction)
 }
 
+/** What lies under the aim, m, and whether it is her planet's ground (else the station's meshes, her hull skipped):
+ * whichever is nearer. Infinity, not ground, when nothing is. */
+export function aimHit(eye: PerspectiveCamera, scene: readonly Object3D[], skip: readonly (Object3D | undefined)[], view: DescentView | undefined): { d: number; ground: boolean } {
+  aimRay(eye, _o, _d)
+  const mesh = meshHit(_o, _d, scene, skip)
+  if (!view) return { d: mesh, ground: false }
+  view.placeEye(eye, bodyEye)
+  const dirBody = _w.copy(_d).applyQuaternion(eye.quaternion.clone().invert()).applyQuaternion(bodyEye.quaternion)
+  const desc = view.surface.desc
+  const ground = groundHit(bodyEye.position, dirBody, { surfaceRadiusAt: (d) => desc.surfaceRadiusAt(d), maxRadius: desc.radius + desc.maxHeight })
+  return ground < mesh ? { d: ground, ground: true } : { d: mesh, ground: false }
+}
+
 /** What lies under the aim, m: the station's meshes (her hull skipped) or her planet's ground, whichever is nearer. */
 export function aimDistance(eye: PerspectiveCamera, scene: readonly Object3D[], skip: readonly (Object3D | undefined)[], view: DescentView | undefined): number {
-  aimRay(eye, _o, _d)
-  let best = meshHit(_o, _d, scene, skip)
-  if (view) {
-    view.placeEye(eye, bodyEye)
-    const dirBody = _w.copy(_d).applyQuaternion(eye.quaternion.clone().invert()).applyQuaternion(bodyEye.quaternion)
-    const desc = view.surface.desc
-    best = Math.min(best, groundHit(bodyEye.position, dirBody, { surfaceRadiusAt: (d) => desc.surfaceRadiusAt(d), maxRadius: desc.radius + desc.maxHeight }))
-  }
-  return best
+  return aimHit(eye, scene, skip, view).d
 }
 
 export interface HelmSources {
@@ -90,6 +96,7 @@ export function mountHelmMarkers(container: HTMLElement, layer: StationLayer, s:
   const ui = mountFlightMarkers(container)
   let aimAt = -Infinity
   let aim: string | null = null
+  const labels = realLabelsCached() // on toy, the aim reads as real (per target)
   const held = new Vector3()
   let hasDir = false
   let drawnAt = -Infinity
@@ -115,7 +122,7 @@ export function mountHelmMarkers(container: HTMLElement, layer: StationLayer, s:
       const tern = layer.outside.tern.loaded?.group
       // her hull and the lines (the motion cue) left out before the test, not after: the raycast's cost
       const roots = layer.outside.scene.children.filter((c) => c !== tern && !(c as { isLine?: boolean }).isLine)
-      aim = formatDistance(aimDistance(eye, roots, [tern], s.views()?.active))
+      aim = formatDistance(aimReal(aimHit(eye, roots, [tern], s.views()?.active), labels(layer), p.ship?.frame?.id ?? null, p.ship?.altitude ?? 0)) // on toy, her ground as real (a bench pilot may have no ship)
     }
     if (!pause.paused) hasDir = motionDirection(p, held) !== null
     ui.update({ ...directionPoints(hasDir ? held : null, eye, w, h), aim })

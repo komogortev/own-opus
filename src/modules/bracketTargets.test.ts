@@ -34,7 +34,7 @@ describe('brackets: what gets one (readouts R4)', () => {
     const behind = T('behind', 'Moon', [0, 0, 5000], 5)
     const off = T('off', 'Moon', [100_000, 0, -1000], 5)
     const small = T('small', 'Moon', [12_000, 0, -20_000], 5) // 31° off the axis: clear of the planet's 21.8° disc
-    const got = selectBrackets([big, near, behind, off, small], eye, project, pxPerRad).map((g) => g.t.id)
+    const got = selectBrackets([big, near, behind, off, small], eye, project, pxPerRad).filter((g) => !g.dot).map((g) => g.t.id) // boxes: a large body keeps a dot (R6 d)
     expect(got).toEqual(['small'])
     const px = selectBrackets([T('b2', 'Planet', [0, 0, -5000], 2000)], eye, project, pxPerRad, 'b2')[0]!.px
     expect(px).toBeGreaterThan(BRACKETS.maxPx) // KNOWN POSITIVE: the big one is large (locked, it is measured and kept)
@@ -44,9 +44,10 @@ describe('brackets: what gets one (readouts R4)', () => {
     const { eye, project, pxPerRad } = view()
     const planet = T('p', 'Planet', [0, 0, -20_000], 3000)
     const hidden = T('h', 'Moon', [0, 0, -60_000], 20)
-    expect(selectBrackets([planet, hidden], eye, project, pxPerRad).map((g) => g.t.id)).toEqual([])
+    const boxes = (gs: { t: { id: string }; dot?: boolean }[]) => gs.filter((g) => !g.dot).map((g) => g.t.id) // the large planet keeps a dot
+    expect(boxes(selectBrackets([planet, hidden], eye, project, pxPerRad))).toEqual([])
     const aside = T('a', 'Moon', [20_000, 0, -60_000], 20)
-    expect(selectBrackets([planet, aside], eye, project, pxPerRad).map((g) => g.t.id)).toEqual(['a'])
+    expect(boxes(selectBrackets([planet, aside], eye, project, pxPerRad))).toEqual(['a'])
   })
 
   it('docks only while the station is too large for its own bracket; KNOWN POSITIVE far off, the station alone', () => {

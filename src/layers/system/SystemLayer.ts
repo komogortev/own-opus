@@ -126,7 +126,8 @@ export class SystemLayer implements Layer {
 
   private active = false
   private simTime = 0
-  private readonly star: StarStub
+  /** The star (its radius keeps the Tern out, `STAR_KEEP_K`). */
+  readonly star: StarStub
   private readonly planets: PlanetEntry[]
   private lastState: LayerState
   readonly tracker = new ProximityTracker(PLANET_DETAIL_BANDS)

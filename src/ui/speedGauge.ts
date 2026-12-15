@@ -11,9 +11,9 @@
 
 import { cssPaint } from '@/render/palette'
 
-export type Gear = 'folded' | 'sails' | 'vdown' | 'foot' | 'lift'
+export type Gear = 'folded' | 'sails' | 'vdown' | 'vup' | 'foot' | 'lift'
 
-export const GEAR_WORD: Readonly<Record<Gear, string>> = { folded: 'Folded', sails: 'Sails', vdown: 'V down', foot: 'On foot', lift: 'Lift' }
+export const GEAR_WORD: Readonly<Record<Gear, string>> = { folded: 'Folded', sails: 'Sails', vdown: 'V down', vup: 'Shift up', foot: 'On foot', lift: 'Lift' }
 
 export interface GaugeReading {
   gear: Gear

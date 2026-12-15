@@ -118,6 +118,18 @@ export class DescentView {
       for (let i = 0; i < pts.length; i += 3) low = Math.min(low, pts[i] * up.x + pts[i + 1] * up.y + pts[i + 2] * up.z)
       return -low // may be negative: upright, her origin sits below her hull
     }
+    // her hull's deepest vertex inside the ground, each vertex against the terrain under it (stuck in the ground,
+    // owner 2026-12-14: her keel against the ground under her centre misses a hull buried on one side)
+    const hp = new Vector3()
+    g.depth = (rel, q) => {
+      const pts = this.hullPts!
+      let deep = -Infinity
+      for (let i = 0; i < pts.length; i += 3) {
+        hp.set(pts[i], pts[i + 1], pts[i + 2]).applyQuaternion(q).add(rel)
+        deep = Math.max(deep, g.radiusUnder(hp) - hp.length())
+      }
+      return deep
+    }
     g.clear = 0
     g.contact = (from, to, q, dt) => this.contact(from, to, q, dt)
   }

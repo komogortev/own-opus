@@ -25,6 +25,12 @@ import type { Attractor } from '@/layers/system/SystemLayer'
 import { SYSTEM_UNITS_PER_METRE } from '@/universe/scale'
 import { ORBIT_FLOOR, circularSpeed, orbitStep, speedCap, speedCapFor, steerVelocity, steerVelocityAxisFirst, type SpeedCapParams } from './shipPhysics'
 
+/** A sphere she cannot enter (the star, owner 2026-12-14: "Yes, keep her out"), in her flight frame; it holds still there. */
+export interface Keep {
+  position: Vector3
+  radius: number
+}
+
 /** Ship-side proximity bands. `soi` locks the frame; `low` (altitude ≤ ½ radius) marks low orbit for S4. */
 export const SHIP_BANDS: readonly BandSpec[] = [
   { id: 'soi', metric: 'distance', scale: 'soi', enter: 1, exit: 1.05 },
@@ -48,6 +54,8 @@ export interface ShipSpec {
    * then "Downward only"): her inward part obeys it, the rest `cap`. Unset: `cap` for all of it.
    */
   downCap?: SpeedCapParams
+  /** The cap for thrust away from the frame body's centre, when it differs (the Tern's Shift, owner 2026-12-14: "Yes, mirror V"). */
+  upCap?: SpeedCapParams
   /** Acceleration floor, units/s²: the cap-proportional ramp never drops below it (lift-off). */
   minAccel: number
   /** Hull turn rate limit, rad/s. */
@@ -164,6 +172,10 @@ export function slideLimit(height: number, side: number, minAccel: number): numb
 }
 const _from = new Vector3()
 const _gv = new Vector3()
+const _ka = new Vector3()
+const _kb = new Vector3()
+const _kc = new Vector3()
+const _kd = new Vector3()
 const _spin = new Quaternion()
 const _Y = new Vector3(0, 1, 0)
 
@@ -175,6 +187,13 @@ export class Ship {
   /** Velocity in the current frame. */
   readonly vel = new Vector3()
   readonly worldPosition = new Vector3()
+  /**
+   * Spheres she cannot enter (`Keep`): a step that would take her in ends on the sphere where it met it; her velocity
+   * into it is taken off and the rest kept, so she slides along it. No pull.
+   */
+  keeps?: () => readonly Keep[]
+  /** Times a keep held her out. */
+  keepHits = 0
   frame: Attractor | null = null
   /** Orbit assist on (default). Off = a locked ship with no input falls ballistically (test control). */
   assist = true
@@ -223,6 +242,8 @@ export class Ship {
     spinRate?: () => number
     /** How far her lowest point reaches below her origin along the up at `rel`, m (H4.4: the cap reads her keel). */
     keel?: (rel: Vector3, q: Quaternion) => number
+    /** Her hull's deepest point inside the ground at `rel` / `q`, m (negative: clear of it); every hull vertex. */
+    depth?: (rel: Vector3, q: Quaternion) => number
     /**
      * H4.4: sweeps her hull from `from` to `to` (frame-body metres, this step's move) at orientation `q`; her place at
      * first contact (frame-body metres, the sweep's own path: it runs in the turning ground's frame), or null.
@@ -315,10 +336,12 @@ export class Ship {
     let cap = speedCap(this.altitude, this.spec.cap)
     let capT = f ? Math.max(cap, ORBIT_FLOOR * circularSpeed(f.mu, this.rel.length())) : cap
     let capDown = this.spec.downCap && f ? speedCap(this.altitude, this.spec.downCap) : cap
+    let capUp = this.spec.upCap && f ? speedCap(this.altitude, this.spec.upCap) : cap
     if (input.boost) {
       cap *= this.spec.boostCap
       capT *= this.spec.boostCap
       capDown *= this.spec.boostCap
+      capUp *= this.spec.boostCap
     }
     this.cap = cap
     this.capTangential = capT
@@ -362,10 +385,11 @@ export class Ship {
       this.settled = false
       // Radial part obeys the altitude cap; the tangential part may run up to orbital speed.
       // Its inward part obeys `downCap` when one is set (the Tern's V: only her way down is fast).
-      if (f && (!ref || capDown !== cap)) {
+      // Its outward part obeys `upCap` when one is set (the Tern's Shift, mirroring V).
+      if (f && (!ref || capDown !== cap || capUp !== cap)) {
         const rHat = _d.copy(this.rel).normalize()
         const ir = input.thrust.dot(rHat)
-        _target.copy(input.thrust).addScaledVector(rHat, -ir).multiplyScalar(ref ? cap : capT).addScaledVector(rHat, ir * (ir < 0 ? capDown : cap))
+        _target.copy(input.thrust).addScaledVector(rHat, -ir).multiplyScalar(ref ? cap : capT).addScaledVector(rHat, ir * (ir < 0 ? capDown : capUp))
       } else _target.copy(input.thrust).multiplyScalar(cap)
       // H4.4: over a ground, her speed toward it is held to what she can stop from (2 m/s at contact)
       // (and to what lets her lose her slide across it first), her braking toward it served first
@@ -422,7 +446,54 @@ export class Ship {
       this.settled = false
     }
     this.keepAboveSurface()
+    this.keepOut(_from)
     this.syncWorld()
+  }
+
+  /** Holds her outside every `keeps` sphere over the step from `from` (frame-relative) to `rel` (swept: no tunnelling). */
+  private keepOut(from: Vector3): void {
+    const keeps = this.keeps?.()
+    if (!keeps?.length) return
+    const fp = this.frame?.position
+    for (const k of keeps) {
+      // the step in the flight frame, against the sphere's centre
+      const a = _ka.copy(from).sub(k.position)
+      const b = _kb.copy(this.rel).sub(k.position)
+      if (fp) (a.add(fp), b.add(fp))
+      const r = k.radius
+      // on the sphere counts as outside (a hit leaves her on it give or take rounding: never caught there again)
+      const rIn = r * (1 - 1e-9)
+      const aIn = a.lengthSq() < rIn * rIn
+      if (!aIn && b.lengthSq() >= r * r) {
+        // ends outside: did the step pass through? (closest point of the segment)
+        const d = _kd.subVectors(b, a)
+        const u = d.lengthSq() > 0 ? Math.min(1, Math.max(0, -a.dot(d) / d.lengthSq())) : 0
+        if (_kc.copy(a).addScaledVector(d, u).lengthSq() >= rIn * rIn) continue
+      }
+      let hit: Vector3
+      if (aIn) {
+        // inside already (placed there): out along where the step ends
+        if (b.lengthSq() >= r * r) continue
+        hit = _kc.copy(b.lengthSq() > 0 ? b : _kc.set(0, 1, 0))
+      } else {
+        // where the step met the sphere: the first root of |a + t·d| = r
+        const d = _kd.subVectors(b, a)
+        const A = d.lengthSq()
+        const B = 2 * a.dot(d)
+        const C = a.lengthSq() - r * r
+        const t = A > 0 ? (-B - Math.sqrt(Math.max(0, B * B - 4 * A * C))) / (2 * A) : 0
+        hit = _kc.copy(a).addScaledVector(d, Math.max(0, Math.min(1, t)))
+      }
+      hit.setLength(r * (1 + 1e-9))
+      const n = _kd.copy(hit).normalize()
+      this.rel.copy(hit).add(k.position)
+      if (fp) this.rel.sub(fp)
+      // her velocity into the sphere off (against the flight frame, where it holds still), the rest kept
+      const fv = this.frame?.velocity
+      const into = this.vel.dot(n) + (fv ? fv.dot(n) : 0)
+      if (into < 0) this.vel.addScaledVector(n, -into)
+      this.keepHits++
+    }
   }
 
   /** Where the hull should point (host passes the camera's orientation while possessed); turns at ≤ `spec.turnRate`. */
