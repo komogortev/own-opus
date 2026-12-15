@@ -69,7 +69,7 @@ describe('Q50 [assumed]: items inspected in the dialog panel', () => {
     }
   })
 
-  it('inspect shows name + text with one option; E, Enter or Escape put it away; it is read once answered', () => {
+  it('inspect shows name + text with one option; F (interact), Enter or Escape put it away; it is read once answered', () => {
     const dialog = new ChoiceDialog({ submit: (s) => void items.answer(s.payload.choiceId, s.payload.option) })
     const items = new ItemInspect({ present: (q) => dialog.present(q) })
     expect(items.inspect('coin')).toBe(true)
@@ -79,7 +79,7 @@ describe('Q50 [assumed]: items inspected in the dialog panel', () => {
     expect(c.prompt).toBe(ITEMS.coin.text)
     expect(c.options).toHaveLength(1)
     expect(items.isRead('coin')).toBe(false)
-    expect(dialog.handleKey('e')).toBe(true)
+    expect(dialog.handleKey('f')).toBe(true)
     expect(dialog.open).toBe(false)
     expect(items.isRead('coin')).toBe(true)
     items.inspect('ticket')
@@ -88,10 +88,10 @@ describe('Q50 [assumed]: items inspected in the dialog panel', () => {
     expect(items.inspect('no-such-thing')).toBe(false)
   })
 
-  it('KNOWN NEGATIVE: E does not answer a two-option question', () => {
+  it('KNOWN NEGATIVE: F (interact) does not answer a two-option question', () => {
     const dialog = new ChoiceDialog({ submit: vi.fn() })
     dialog.present({ choiceId: 'pt:bed', speakerId: 'Bed', prompt: 'Go to sleep?', options: [{ index: 0, text: 'Yes' }, { index: 1, text: 'No' }] })
-    dialog.handleKey('e')
+    dialog.handleKey('f')
     dialog.handleKey('Enter')
     expect(dialog.open).toBe(true)
   })

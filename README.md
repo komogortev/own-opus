@@ -23,6 +23,12 @@ You wake on an orbital station as a copy of Wolfgang Amadeus Mozart, rebuilt fro
 public comes to see you: a zoo, a reception, a concert. You can play the record, or something you lived, or a melody
 of your own. The game does not tell you whether the copy is his own person. You decide.
 
+## The flight
+
+Free roam starts on the station. At dock 3 a small yacht, the Tern, is berthed: board her, take the helm at the
+pilot bed, and fly out to Earth, Mars or the Moon, land anywhere on the surface and step out to walk. Readouts mark
+the bodies and places on the way with their distance, and G engages the autopilot. Keys are shown at the helm.
+
 ## What I learned about the process
 
 - **Systems with a test are cheap now.** Each engine slice (shell, orbits, planet generator, ship, surface walk,
@@ -34,6 +40,9 @@ of your own. The game does not tell you whether the copy is his own person. You 
   in the agents' own checks, not only in the game code.
 - **Throughput scales, attention does not.** The work grew from three sessions a day to about two dozen; the limit became how
   much I could review, not how much could be built.
+
+The working structure behind this (parallel sessions, written contracts, checks that must fail first) is published as a
+kit you can copy: [claude-code-harness](https://komogortev.github.io/claude-code-harness/).
 
 ## The code, briefly
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PSEUDO_REAL, PSEUDO_REAL_FACTORS, TOY, profileFor, pseudoReal, ratioErrors, stationPeriodS } from './profiles'
+import { PSEUDO_REAL, PSEUDO_REAL_HITCHHIKER, PSEUDO_REAL_FACTORS, TOY, profileFor, pseudoReal, ratioErrors, stationPeriodS } from './profiles'
 import { PLANET_A, PLANET_B, PLANET_SPECS, STAR_SPEC, TOY_EARTH_SPIN_PERIOD_S, TOY_SPIN_PERIOD_S } from './scale'
 import { STATION_A } from './station'
 import { SOLAR } from './solarData'
@@ -14,7 +14,7 @@ describe('ratio detector', () => {
   })
 
   it('finds no error in the pseudo-real draft', () => {
-    expect(ratioErrors(PSEUDO_REAL)).toEqual([])
+    expect(ratioErrors(PSEUDO_REAL_HITCHHIKER)).toEqual([])
   })
 
   it('a planted swap (Mars data on planet-a) is caught', () => {
@@ -35,15 +35,18 @@ describe('toy profile = today', () => {
     expect(parent).toBe(TOY.planets[0])
     expect({ ...parent, moon: undefined }).toEqual({ ...todayParent, moon: undefined })
     expect(PLANET_A.rotationPeriodS).toBe(TOY_EARTH_SPIN_PERIOD_S)
-    expect(PLANET_B.rotationPeriodS).toBe(TOY_SPIN_PERIOD_S)
-    expect((2 * Math.PI) / TOY_SPIN_PERIOD_S).toBeCloseTo(0.3, 12)
+    // H4.6 (owner 2026-12-13: "Planet-a's day ×1.03"): planet-b's toy day is planet-a's at Mars's day / Earth's
+    expect(PLANET_B.rotationPeriodS! / PLANET_A.rotationPeriodS!).toBeCloseTo(24.6 / 23.9, 12)
+    expect((2 * Math.PI) / TOY_SPIN_PERIOD_S).toBeCloseTo(0.3, 12) // the default for a planet with no day of its own
   })
 })
 
 describe('pseudo-real draft', () => {
-  const [a, b] = PSEUDO_REAL.planets
+  const [a, b] = PSEUDO_REAL_HITCHHIKER.planets
   it('is selectable (owner 2026-12-03, "Wire it"); real has no profile', () => {
     expect(PSEUDO_REAL.available).toBe(true)
+    expect(profileFor('pseudo-real')).toBe(PSEUDO_REAL)
+    expect(PSEUDO_REAL_HITCHHIKER.available).toBe(false) // kept for comparison, not offered
     expect(profileFor('real')).toBeUndefined()
   })
 
@@ -51,17 +54,17 @@ describe('pseudo-real draft', () => {
     expect(a.radiusM).toBeCloseTo(63_780, 6)
     expect(b.radiusM).toBeCloseTo(33_960, 6)
     expect(a.orbit.semiMajorAxis).toBeCloseTo(1_496_000, 3)
-    expect(PSEUDO_REAL.star.radiusM).toBeCloseTo(69_570, 6)
+    expect(PSEUDO_REAL_HITCHHIKER.star.radiusM).toBeCloseTo(69_570, 6)
     expect(a.orbit.period).toBeCloseTo(365.2 * 1440, 6)
     expect(a.rotationPeriodS).toBeCloseTo(23.9 * 60, 9)
     expect(a.surfaceGravity).toBe(SOLAR.earth.gravity)
   })
 
   it('is a sane layout: station above the relief and inside the SOI, orbits clear of the star and of each other', () => {
-    const st = PSEUDO_REAL.station
+    const st = PSEUDO_REAL_HITCHHIKER.station
     expect(st.altitudeM).toBeGreaterThan(a.radiusM * a.relief)
     expect(a.radiusM + st.altitudeM).toBeLessThan(a.radiusM * a.soiFactor)
-    expect(a.orbit.semiMajorAxis * (1 - a.orbit.eccentricity)).toBeGreaterThan(PSEUDO_REAL.star.radiusM * 10)
+    expect(a.orbit.semiMajorAxis * (1 - a.orbit.eccentricity)).toBeGreaterThan(PSEUDO_REAL_HITCHHIKER.star.radiusM * 10)
     const aMax = a.orbit.semiMajorAxis * (1 + a.orbit.eccentricity) + a.radiusM * a.soiFactor
     const bMin = b.orbit.semiMajorAxis * (1 - b.orbit.eccentricity) - b.radiusM * b.soiFactor
     expect(bMin).toBeGreaterThan(aMax)
@@ -89,7 +92,7 @@ describe('pseudo-real draft', () => {
 
   it('reports the figures the doc quotes: station lap and play time of a year', () => {
     expect(stationPeriodS(TOY)).toBeCloseTo(466, 0)
-    const lap = stationPeriodS(PSEUDO_REAL)
+    const lap = stationPeriodS(PSEUDO_REAL_HITCHHIKER)
     expect(lap).toBeGreaterThan(540)
     expect(lap).toBeLessThan(570) // ≈ 555 s (μ = 9.8 · 63.78 km², r = 67.78 km)
     expect((a.orbit.period / 3600) * 1).toBeCloseTo((365.2 * stationDayRealMin(1)) / 60, 6) // ≈ 146 h of play at ×1

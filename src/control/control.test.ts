@@ -71,6 +71,22 @@ describe('StationInput (M4.3)', () => {
     expect(dy).toBeCloseTo((1 * KEY_TILT_RAD_S * 0.016) / 0.002, 12)
   })
 
+  it('back from the orbit view, an arrow and W held through the close do nothing until let go (review; owner 2026-12-13: "do not change course while rotating in it"); KNOWN POSITIVE: held without the return they act, pressed anew they act', () => {
+    input = new StationInput({ canvas: document.createElement('canvas'), consume: () => false, onKey: () => {} })
+    key('keydown', 'ArrowLeft', 'ArrowLeft')
+    key('keydown', 'KeyW', 'w')
+    expect(input.keyLook(0.016, 0.002)).not.toBeNull() // KNOWN POSITIVE: held, the arrow turns
+    expect(input.held('forward')).toBe(1)
+    input.letGoFirst() // Tab back
+    key('keydown', 'ArrowLeft', 'ArrowLeft', { repeat: true }) // the key's own repeat while still held
+    expect(input.keyLook(0.016, 0.002)).toBeNull()
+    expect(input.held('forward')).toBe(0)
+    key('keyup', 'ArrowLeft', 'ArrowLeft')
+    key('keydown', 'ArrowLeft', 'ArrowLeft')
+    expect(input.keyLook(0.016, 0.002)).not.toBeNull() // KNOWN POSITIVE: pressed anew it turns
+    expect(input.held('forward')).toBe(0) // W still down from before the return
+  })
+
   it('clear() empties the held keys; dispose() removes the three window listeners', () => {
     input = new StationInput({ canvas: document.createElement('canvas'), consume: () => false, onKey: () => {} })
     key('keydown', 'KeyW', 'w')

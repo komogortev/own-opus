@@ -13,7 +13,7 @@ describe('interact hint (M4.5)', () => {
     const target = { kind: 'npc', id: 'doc', label: 'Doctor', d: 1, dialog: true } as const
     h.show(target)
     expect(el.style.display).toBe('block')
-    expect(el.textContent).toBe(hintText(target, 'E'))
+    expect(el.textContent).toBe(hintText(target, 'F'))
     h.show(undefined)
     expect(el.style.display).toBe('none')
     h.dispose()

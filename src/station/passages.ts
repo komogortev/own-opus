@@ -15,6 +15,7 @@
  * three-free. Every size is `[proposal]` except what it reads from `universe/stationShape.ts` and the exterior defs.
  */
 import { EXTERIOR, solarSegments } from '@/entities/defs/stationExterior'
+import { COLLAR_BORE_M } from '@/universe/dockingContract'
 import { DECK_DRUMS, RING, RING_WINDOW, facets } from '@/universe/stationShape'
 import { CROSS_DOOR_GAP, DOCK_DOOR_GAP, SECTOR, SECTOR_BOXES, deckFloorY, rectMinus, type BoxKind, type Rect, type SectorBox, type Waypoint } from './sectorLayout'
 import { SKIRT_OVERLAP, facetBox, skirtStart } from './roundHull'
@@ -307,8 +308,12 @@ export function buildPassageBoxes(opts: PassageOptions = {}): SectorBox[] {
     const C = P.collarHalf
     radialRun(th, P.armEnd, P.collarFace, C, P.ceilY, o)
     crossWall(th, P.armEnd + P.wall / 2, -C, C, h, y, P.ceilY, o, 'frame') // the collar's inner rim, its bore the arm's
-    crossWall(th, P.collarFace + P.wall / 2, -C, C, 0, y, P.ceilY, o, 'wall') // the collar's outer hatch: shut
-    o.push(polar('rail', th, 0, P.collarFace - 0.02, 1.4, 0.02, y + 0.1, y + 2.9, false)) // its caution frame
+    // the collar's outer hatch, round (owner 2026-12-08: "the dock door should match the ring it shows outside, keep the
+    // floor"): the wall opens the bore's square; `collarHatch.ts` draws the round leaves and their frame in it, and a
+    // hidden threshold fills it so nobody walks out into space (boarding the mated Tern will replace dock 3's)
+    crossWall(th, P.collarFace + P.wall / 2, -C, C, COLLAR_BORE_M, y, P.ceilY, o, 'wall')
+    // dock 3's is the station runtime's instead: it lifts once the hatch is fully open (`StationLayer`, boarding the Tern)
+    if (th !== EXTERIOR.docks[2]) o.push(collarThreshold(th))
   }
 
   // ── Solar bays: the mount's floor hatch by the window of its module's room (Q151 mounts; the bay's own run off the
@@ -374,6 +379,12 @@ export function buildPassageBoxes(opts: PassageOptions = {}): SectorBox[] {
   o.push(B(SKIN, h, V.x1 + P.wall, y0, top, V.z0 - P.wall, V.z0)) // south (the hull), beside the spoke's mouth
   // no handrail: a level bar over a rising flight was either buried in the treads or a solid ledge (review 2026-12-07)
   return o
+}
+
+/** The hidden collider across a collar's round hatch (the bore's square, floor to ceiling): nobody walks out into space. */
+export function collarThreshold(th: number): SectorBox {
+  const P = PASSAGE
+  return { ...polar('wall', th, 0, P.collarFace + P.wall / 2, COLLAR_BORE_M, P.wall / 2, P.floorY, P.ceilY, true), hidden: true }
 }
 
 export const PASSAGE_BOXES: readonly SectorBox[] = buildPassageBoxes()

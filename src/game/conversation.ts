@@ -9,6 +9,7 @@
  * looked up by id on every step, so a body that left (a shift change) is simply let go of; the lab interview's `rebind`
  * reaches a new body through its next `asked`. Headless: the scene gives the bodies, his position and the clock.
  */
+import { worldNowS } from '@/universe/pause'
 import { LETTERBOX, REOPEN_GRACE_S } from '@/player/DialogShot'
 import { readingS } from '@/episodes/lineQueue'
 
@@ -103,7 +104,7 @@ export class Conversation {
   }
 
   private now(): number {
-    return this.o.now?.() ?? performance.now() / 1000
+    return this.o.now?.() ?? worldNowS() // the world clock: a hold does not run out during a pause
   }
 }
 

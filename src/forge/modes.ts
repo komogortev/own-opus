@@ -51,6 +51,6 @@ export class ModeSwitch {
 
   hint(feet: Vector3, footprint: Box3): string {
     if (this.mode === 'inspect') return 'Tab walk · click use · drag orbit · wheel zoom'
-    return this.inReach(feet, footprint) ? 'Tab inspect · E use · WASD walk · click to look, Esc frees the mouse' : 'E use · WASD walk · click to look, Esc frees the mouse · Shift run'
+    return this.inReach(feet, footprint) ? 'Tab inspect · F use · WASD walk · click to look, Esc frees the mouse' : 'F use · WASD walk · click to look, Esc frees the mouse · Shift run'
   }
 }

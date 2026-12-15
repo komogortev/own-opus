@@ -9,10 +9,17 @@
  *   the build's default (dev ×4, release ×1). F still toggles it for the session without saving.
  * - `grade`: the scale profile (owner 2026-12-03: toy now, pseudo-real the max for now, real later). Only an
  *   available profile is accepted, so today only toy (`profiles.ts`).
+ * - `combo`: the grade's universe combination (owner 2026-12-07, `combinations.ts`: Toy T2 day 2 h default, T3 day 1 h).
+ *   `null` = the grade's default; a combination the grade does not offer is refused. It is kept across a grade change
+ *   and applies only while its grade is picked.
+ * - `tier`: the travel tier, Earth → Moon one-way 1 / 5 / 10 min (owner 2026-12-07; `TRAVEL_TIER_S`). The Moon's distance
+ *   follows it on toy (`withMoonTier`); the speed session's ship caps read it too. Default `adult` (5 min) `[assumed]`.
  * Only overrides are stored; a stored value outside the lists drops the stored map (defaults win).
  */
 import type { BindingStorage } from '@/input/keyBindings'
 import { profileFor, type ScaleGrade } from './profiles'
+import { COMBINATIONS, comboSelectable } from './combinations'
+import { TRAVEL_TIERS, type TravelTier } from './distance'
 
 export const TIME_SCALES = [0.25, 0.5, 1, 2, 4] as const
 /** Dev-only paces (Q113): at ×64 the toy planet day (≈ 2 h at ×1) passes in under 2 min. */
@@ -28,9 +35,16 @@ export interface TimeValues {
   /** null = the build's default. */
   crowdSpeed: number | null
   grade: ScaleGrade
+  /** null = the grade's default combination. */
+  combo: string | null
+  tier: TravelTier
 }
 
-const DEFAULTS: TimeValues = { timeScale: 1, crowdSpeed: null, grade: 'toy' }
+const DEFAULTS: TimeValues = { timeScale: 1, crowdSpeed: null, grade: 'toy', combo: null, tier: 'adult' }
+const tierKnown = (t: unknown): t is TravelTier => (TRAVEL_TIERS as readonly unknown[]).includes(t)
+
+/** A combination some available grade offers (stored values are checked against this). */
+const comboKnown = (id: unknown): id is string => COMBINATIONS.some((c) => c.id === id && comboSelectable(c.grade, id))
 
 /** A grade the player may pick: it has a profile and the owner made it available. */
 export const gradeSelectable = (g: unknown): g is ScaleGrade => typeof g === 'string' && !!profileFor(g as ScaleGrade)?.available
@@ -62,6 +76,8 @@ export class TimeSettings {
     if (p.timeScale !== undefined && !this.paces().includes(p.timeScale)) return false
     if (p.crowdSpeed !== undefined && p.crowdSpeed !== null && !(CROWD_SPEEDS as readonly number[]).includes(p.crowdSpeed)) return false
     if (p.grade !== undefined && !gradeSelectable(p.grade)) return false
+    if (p.combo !== undefined && p.combo !== null && !comboSelectable(p.grade ?? this.v.grade, p.combo)) return false
+    if (p.tier !== undefined && !tierKnown(p.tier)) return false
     this.v = { ...this.v, ...p }
     this.save()
     return true
@@ -87,6 +103,8 @@ export class TimeSettings {
     if (this.v.timeScale !== DEFAULTS.timeScale) over.timeScale = this.v.timeScale
     if (this.v.crowdSpeed !== DEFAULTS.crowdSpeed) over.crowdSpeed = this.v.crowdSpeed
     if (this.v.grade !== DEFAULTS.grade) over.grade = this.v.grade
+    if (this.v.combo !== DEFAULTS.combo) over.combo = this.v.combo
+    if (this.v.tier !== DEFAULTS.tier) over.tier = this.v.tier
     try {
       this.storage?.setItem(TIME_STORAGE_KEY, JSON.stringify(over))
     } catch {
@@ -110,6 +128,9 @@ export class TimeSettings {
         if (k === 'timeScale' && (this.paces() as readonly unknown[]).includes(val)) next.timeScale = val as number
         else if (k === 'crowdSpeed' && (CROWD_SPEEDS as readonly unknown[]).includes(val)) next.crowdSpeed = val as number
         else if (k === 'grade' && gradeSelectable(val)) next.grade = val
+        // a combination the table no longer offers falls back to the grade's default; it does not drop pace and grade
+        else if (k === 'combo') next.combo = comboKnown(val) ? val : null
+        else if (k === 'tier' && tierKnown(val)) next.tier = val
         else throw new Error('bad time setting')
       }
       this.v = next

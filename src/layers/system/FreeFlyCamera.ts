@@ -53,6 +53,22 @@ export class FreeFlyCamera {
   private pitch = 0
   private keys = new Set<string>()
   private dragging = false
+  private _inputEnabled = true
+  /**
+   * PLAN S4 H4.5 / camera C5: false while a shot holds the view (the spec's input gate): the DOM's keys, drags and wheel
+   * are ignored and any held key let go, so the gameplay camera stays where it is under the shot.
+   */
+  get inputEnabled(): boolean {
+    return this._inputEnabled
+  }
+  set inputEnabled(on: boolean) {
+    this._inputEnabled = on
+    if (!on) {
+      this.keys.clear()
+      this.dragging = false
+      this.yawDelta = this.pitchDelta = 0
+    }
+  }
   private yawDelta = 0
   private pitchDelta = 0
   private readonly dom: HTMLElement
@@ -176,6 +192,7 @@ export class FreeFlyCamera {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (!this._inputEnabled) return
     if (e.code === 'KeyV' && !e.repeat) {
       this.setProfile(this._profile === 'level' ? 'free' : 'level')
       return
@@ -186,6 +203,7 @@ export class FreeFlyCamera {
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code)
   private onBlur = () => this.keys.clear()
   private onPointerDown = (e: PointerEvent) => {
+    if (!this._inputEnabled) return
     this.dragging = true
     this.dom.focus()
     e.preventDefault()
@@ -197,6 +215,7 @@ export class FreeFlyCamera {
     this.pitchDelta += e.movementY
   }
   private onWheel = (e: WheelEvent) => {
+    if (!this._inputEnabled) return
     this.speed = Math.min(this.maxSpeed, Math.max(this.minSpeed, this.speed * (e.deltaY > 0 ? 1 / this.wheelStep : this.wheelStep)))
   }
 }

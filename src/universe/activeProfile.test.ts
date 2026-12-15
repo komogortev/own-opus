@@ -7,7 +7,8 @@ import { loadHeightmaps } from './heightmaps'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { activeProfileFor } from './activeProfile'
-import { PSEUDO_REAL, TOY } from './profiles'
+import { PSEUDO_REAL, PSEUDO_REAL_HITCHHIKER, TOY } from './profiles'
+import { combination, comboProfile, playedProfile } from './combinations'
 import { TimeSettings } from './timeSettings'
 import { SystemLayer } from '@/layers/system/SystemLayer'
 import { StationLayer } from '@/station/StationLayer'
@@ -38,14 +39,38 @@ describe('the game modules build their layers from the active profile', () => {
 })
 
 describe('activeProfile follows Settings → Time & scale', () => {
-  it('toy by default, pseudo-real once picked, back to toy on reset', () => {
+  const T2 = playedProfile(combination('T2'), 'adult')
+  const T3 = playedProfile(combination('T3'), 'adult')
+  const PS = comboProfile(combination('PS')) // pseudo-real's default since 2026-12-08 (owner "ok, all approved")
+  it('toy plays T2 by default (owner 2026-12-07), pseudo-real once picked, back to T2 on reset', () => {
     const s = new TimeSettings(mem())
-    expect(activeProfileFor(s)).toBe(TOY)
+    expect(activeProfileFor(s)).toBe(T2)
+    expect(activeProfileFor(s)).not.toBe(TOY) // planted: the old toy (T1) is no longer what the game plays
+    expect(activeProfileFor(s)).not.toBe(comboProfile(combination('T2'))) // the Moon carries the 5 min tier
     expect(s.set({ grade: 'pseudo-real' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(PS)
+    expect(s.set({ combo: 'P1' })).toBe(true) // real time, offered beside PS
     expect(activeProfileFor(s)).toBe(PSEUDO_REAL)
     expect(s.set({ grade: 'real' })).toBe(false) // no profile yet
     s.reset()
-    expect(activeProfileFor(s)).toBe(TOY)
+    expect(activeProfileFor(s)).toBe(T2)
+  })
+  it('the travel tier moves the toy Moon, not the pseudo-real one', () => {
+    const s = new TimeSettings(mem())
+    expect(s.set({ tier: 'dedicated' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(playedProfile(combination('T2'), 'dedicated'))
+    expect(s.set({ grade: 'pseudo-real' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(PS)
+  })
+  it('T3 once picked; it gives way to PS under pseudo-real and comes back with toy', () => {
+    const s = new TimeSettings(mem())
+    expect(s.set({ combo: 'T3' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(T3)
+    expect(s.set({ grade: 'pseudo-real' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(PS)
+    expect(s.set({ combo: 'T2' })).toBe(false) // not a pseudo-real row
+    expect(s.set({ grade: 'toy' })).toBe(true)
+    expect(activeProfileFor(s)).toBe(T3)
   })
 })
 
@@ -59,7 +84,7 @@ describe('layers take the profile', () => {
       return b
     }
     const toy = at(TOY)
-    const pr = at(PSEUDO_REAL)
+    const pr = at(PSEUDO_REAL_HITCHHIKER)
     expect(JSON.stringify(toy)).not.toBe(JSON.stringify(pr))
     expect(Math.hypot(...pr.positionM) / 1000).toBeGreaterThan(1_400)
     expect(Math.hypot(...toy.positionM) / 1000).toBeLessThan(110)
@@ -67,12 +92,12 @@ describe('layers take the profile', () => {
 
   it('station layer: orbit 4 km above a 63.78 km planet laps in ≈ 555 s (toy ≈ 466 s), star from the profile', async () => {
     const toy = await StationLayer.create()
-    const pr = await StationLayer.create({ spec: PSEUDO_REAL.station, star: PSEUDO_REAL.star })
+    const pr = await StationLayer.create({ spec: PSEUDO_REAL_HITCHHIKER.station, star: PSEUDO_REAL_HITCHHIKER.star })
     expect(toy.orbitInfo().periodS).toBeCloseTo(466, 0)
     expect(pr.orbitInfo().periodS).toBeGreaterThan(540)
     expect(pr.orbitInfo().periodS).toBeLessThan(570)
     expect(pr.orbitInfo().altitudeM).toBeCloseTo(4000, 0)
-    expect(pr.starRadiusM).toBeCloseTo(PSEUDO_REAL.star.radiusM, 3)
+    expect(pr.starRadiusM).toBeCloseTo(PSEUDO_REAL_HITCHHIKER.star.radiusM, 3)
     expect(toy.starRadiusM).toBe(TOY.star.radiusM)
     toy.dispose()
     pr.dispose()

@@ -20,6 +20,7 @@ const ORDER: readonly (readonly [dir: string, target: string])[] = [
   // core
   ['vendor', 'physics/ + shell/ (vendored copies)'],
   ['universe', 'core/'],
+  ['inventory', 'core/ (inventory I1 2026-12-08: items and their holders; imports nothing, the save and the game read it)'],
   ['render', 'render/ (E1: palette slots and the one toon ramp; imports three only)'],
   // world model
   ['prefabs', 'world/planet + core/ (random, noise)'],

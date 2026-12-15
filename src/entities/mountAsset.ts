@@ -61,6 +61,33 @@ export function slotColor(slot: string): Color {
   return new Color((PALETTE as Record<string, number>)[slot] ?? PALETTE['forge.figure'])
 }
 
+/**
+ * One mount's coat of paint (owner 2026-12-08: "also can we paint instance? say purple" → "instance of tern I meant,
+ * outside hull"): on the parts `parts` picks, the faces that look out from the hull, away from its long axis (the
+ * def's z axis through y `axisY`, between `z0` and `z1`), take `colour`. Their inward faces, and every other part,
+ * keep the palette's; the def and every other mount are untouched.
+ */
+export interface Paint {
+  colour: number
+  parts: (p: Part) => boolean
+  axisY: number
+  z0: number
+  z1: number
+}
+
+const _a = new Vector3()
+const _b = new Vector3()
+const _n = new Vector3()
+const _c = new Vector3()
+
+/** Does the triangle (a, b, c) face out from the coat's axis? */
+function facesOut(paint: Paint, a: Vector3, b: Vector3, c: Vector3): boolean {
+  _n.subVectors(b, a).cross(_b.subVectors(c, a))
+  _c.copy(a).add(b).add(c).divideScalar(3)
+  _a.set(0, paint.axisY, Math.min(paint.z1, Math.max(paint.z0, _c.z)))
+  return _n.dot(_c.sub(_a)) > 0
+}
+
 /** One part's faceted geometry in def space (a fresh one: the caller disposes it). */
 export function partGeometry(p: Part): BufferGeometry {
   const g = makeGeometry(p.prim)
@@ -73,7 +100,7 @@ export function partGeometry(p: Part): BufferGeometry {
 }
 
 /** The def as merged groups, in part order of first use. Each group's geometry is faceted (flat normals, P4). */
-export function bake(def: EntityDef): BakeGroup[] {
+export function bake(def: EntityDef, paint?: Paint): BakeGroup[] {
   const groups = new Map<string, { g: Omit<BakeGroup, 'geometry'>; pos: number[]; col: number[] }>()
   for (const p of def.parts) {
     const key = groupKey(p)
@@ -89,7 +116,15 @@ export function bake(def: EntityDef): BakeGroup[] {
     const geo = partGeometry(p)
     const a = geo.getAttribute('position')
     for (let i = 0; i < a.count * 3; i++) e.pos.push(a.array[i]!)
-    for (let i = 0; i < a.count; i++) e.col.push(c.r, c.g, c.b)
+    if (paint?.parts(p)) {
+      const coat = new Color(paint.colour)
+      const v = [new Vector3(), new Vector3(), new Vector3()]
+      for (let t = 0; t + 2 < a.count; t += 3) {
+        for (let k = 0; k < 3; k++) v[k]!.fromBufferAttribute(a, t + k)
+        const f = facesOut(paint, v[0]!, v[1]!, v[2]!) ? coat : c
+        for (let k = 0; k < 3; k++) e.col.push(f.r, f.g, f.b)
+      }
+    } else for (let i = 0; i < a.count; i++) e.col.push(c.r, c.g, c.b)
     geo.dispose()
   }
   return [...groups.values()].map(({ g, pos, col }) => {
@@ -182,8 +217,8 @@ export function assetMaterials(ramp: Texture): { material: MaterialFor; dispose(
 // ─── the mount ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A def's static draw: one mesh per bake group, plus one LineSegments when it has lines. Each mesh lists its parts. */
-export function bakedMeshes(def: EntityDef, material: MaterialFor, lines?: readonly LineSet[]): Object3D[] {
-  const out: Object3D[] = bake(def).map((g) => {
+export function bakedMeshes(def: EntityDef, material: MaterialFor, lines?: readonly LineSet[], paint?: Paint): Object3D[] {
+  const out: Object3D[] = bake(def, paint).map((g) => {
     const m = new Mesh(g.geometry, material(g.shader, g.opacity))
     m.name = g.key
     m.userData.forgeShader = g.shader
@@ -217,6 +252,10 @@ export interface MountOptions {
    */
   live?: boolean
   material: MaterialFor
+  /** Parts left out of this mount (e.g. the Tern's ramps while it is not grounded, owner 2026-12-08). */
+  omit?: (part: Part) => boolean
+  /** This mount's coat on its outer faces (`Paint`); absent = the palette's everywhere. */
+  paint?: Paint
 }
 
 export interface MountedAsset {
@@ -239,9 +278,10 @@ const disposeTree = (o: Object3D) => o.traverse((c) => (c as Mesh).geometry?.dis
 /** An asset's LOD as three objects: the static bake, or live with its door leaves and posed parts apart. */
 export function mountAsset(asset: AssetDef, opts: MountOptions): MountedAsset {
   const lod = opts.lod ?? 0
-  const def = asset.lods[lod]
-  if (!def) throw new Error(`mountAsset: ${asset.name} has no LOD ${lod}`)
-  const { material } = opts
+  const whole = asset.lods[lod]
+  if (!whole) throw new Error(`mountAsset: ${asset.name} has no LOD ${lod}`)
+  const def = opts.omit ? { ...whole, parts: whole.parts.filter((p) => !opts.omit!(p)) } : whole
+  const { material, paint } = opts
   const lines = asset.lines?.[lod]
   const group = new Group()
   group.name = def.def
@@ -253,16 +293,16 @@ export function mountAsset(asset: AssetDef, opts: MountOptions): MountedAsset {
   const posedNames = new Set(sets.flatMap((s) => s.parts.map((e) => e.part)))
   const live = (opts.live ?? true) && def.parts.some((p) => isLeaf(p.name) || posedNames.has(p.name))
   if (!live) {
-    const meshes = bakedMeshes(def, material, lines)
+    const meshes = bakedMeshes(def, material, lines, paint)
     if (meshes.length) group.add(...meshes)
   } else {
     group.name = `${def.def}.walk`
-    const still = bakedMeshes({ ...def, parts: def.parts.filter((p) => !isLeaf(p.name) && !posedNames.has(p.name)) }, material, lines)
+    const still = bakedMeshes({ ...def, parts: def.parts.filter((p) => !isLeaf(p.name) && !posedNames.has(p.name)) }, material, lines, paint)
     if (still.length) group.add(...still)
     for (const p of def.parts.filter((q) => posedNames.has(q.name) && !isLeaf(q.name))) {
       const g = new Group()
       g.name = `pose.${p.name}`
-      g.add(...bakedMeshes({ ...def, parts: [{ ...p, at: [0, 0, 0], rot: undefined }] }, material))
+      g.add(...bakedMeshes({ ...def, parts: [{ ...p, at: [0, 0, 0], rot: undefined }] }, material, undefined, paint))
       g.traverse((o) => void (o.userData.parts &&= [p.name]))
       g.position.set(...(p.at as [number, number, number]))
       if (p.rot) g.rotation.set(p.rot[0], p.rot[1], p.rot[2], 'XYZ')
@@ -276,7 +316,7 @@ export function mountAsset(asset: AssetDef, opts: MountOptions): MountedAsset {
       g.name = `leaf.${d.name}`
       const discs = d.open === 'iris' ? parts.filter((p) => p.prim.kind === 'cylinder') : []
       const rest = parts.filter((p) => !discs.includes(p))
-      if (rest.length) g.add(...bakedMeshes({ ...def, parts: rest }, material))
+      if (rest.length) g.add(...bakedMeshes({ ...def, parts: rest }, material, undefined, paint))
       const iris = discs.map((part) => {
         const shader = part.shader === 'unlit' ? 'unlit' : 'toon'
         const mesh = new Mesh(irisGeometry(part, 0), material(shader))

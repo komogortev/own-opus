@@ -22,7 +22,7 @@
  */
 import { RAPIER } from '@/vendor/physics'
 import type { KccWalker } from '@/player/KccWalker'
-import { LIFT_DOOR, SECTOR, deckFloorY } from './sectorLayout'
+import { LIFT_DOOR, LIFT_REAR_DECKS, SECTOR, deckFloorY } from './sectorLayout'
 
 export type LiftPhase = 'open' | 'closing' | 'moving' | 'opening'
 
@@ -55,6 +55,8 @@ export const LIFT_CAR = {
 }
 /** The door plane (shaft north face), z. */
 export const LIFT_DOOR_Z = SECTOR.lift.z1
+/** The second door's plane on `LIFT_REAR_DECKS` (shaft south face), z (owner 2026-12-08: "both sides doors on underdock floor"). */
+export const LIFT_REAR_DOOR_Z = SECTOR.lift.z0
 /** Where a body waits for the lift / steps out at each deck: in front of the door, feet height added by the caller. */
 export const LIFT_FRONT = { x: 0, z: SECTOR.lift.z1 + 1.5 }
 /** Place `i` in the queue outside a deck's door: rows of four, 0.9 m apart, from `LIFT_FRONT` away from the door. */
@@ -98,6 +100,8 @@ export class Lift {
   private readonly world: RAPIER.World
   private readonly car: RAPIER.Collider
   private readonly doors: RAPIER.Collider[]
+  /** The south door slabs, one per deck in `LIFT_REAR_DECKS` that this lift serves (null elsewhere). */
+  private readonly rearDoors: (RAPIER.Collider | null)[]
   /** Bodies that held the car at this boarding (re-armed once they are off the car). */
   private readonly told = new Set<KccWalker>()
   /** `go()` asked for a trip: leave as soon as the doors can shut. */
@@ -118,6 +122,9 @@ export class Lift {
     // One door slab per deck, in the wall's plane across the gap; disabled = open.
     this.doors = this.opts.decks.map((d) =>
       world.createCollider(RAPIER.ColliderDesc.cuboid(LIFT_DOOR / 2, 1.5, WALL_IN).setTranslation(0, deckFloorY(d) + 1.5, LIFT_DOOR_Z)),
+    )
+    this.rearDoors = this.opts.decks.map((d) =>
+      LIFT_REAR_DECKS.includes(d) ? world.createCollider(RAPIER.ColliderDesc.cuboid(LIFT_DOOR / 2, 1.5, WALL_IN).setTranslation(0, deckFloorY(d) + 1.5, LIFT_REAR_DOOR_Z)) : null,
     )
     this.syncDoors()
     world.updateSceneQueries()
@@ -181,9 +188,10 @@ export class Lift {
     return x > c.x0 + margin && x < c.x1 - margin && z > c.z0 + margin && z < c.z1 - margin && feetY > this.carY - 0.15 && feetY < this.carY + 0.5
   }
 
-  /** A body in the doorway of `deck` (its capsule within reach of the door plane, across the gap). */
+  /** A body in a doorway of `deck` (its capsule within reach of a door plane, across the gap; both faces on deck 0). */
   inDoorway(x: number, feetY: number, z: number, deck: number): boolean {
-    return Math.abs(x) < LIFT_DOOR / 2 + 0.4 && Math.abs(z - LIFT_DOOR_Z) < 0.55 && Math.abs(feetY - deckFloorY(deck)) < 1
+    const near = (plane: number) => Math.abs(z - plane) < 0.55
+    return Math.abs(x) < LIFT_DOOR / 2 + 0.4 && (near(LIFT_DOOR_Z) || (LIFT_REAR_DECKS.includes(deck) && near(LIFT_REAR_DOOR_Z))) && Math.abs(feetY - deckFloorY(deck)) < 1
   }
 
   /**
@@ -276,7 +284,11 @@ export class Lift {
 
   /** Doors are solid while not fully open at the car's deck; the other deck's door is always shut. */
   private syncDoors(): void {
-    this.opts.decks.forEach((d, i) => this.doors[i].setEnabled(!(d === this.deck && this.door > 0 && this.phase !== 'moving')))
+    this.opts.decks.forEach((d, i) => {
+      const shut = !(d === this.deck && this.door > 0 && this.phase !== 'moving')
+      this.doors[i].setEnabled(shut)
+      this.rearDoors[i]?.setEnabled(shut)
+    })
   }
 
   dispose(): void {
@@ -284,5 +296,6 @@ export class Lift {
     this.disposed = true
     this.world.removeCollider(this.car, false)
     for (const d of this.doors) this.world.removeCollider(d, false)
+    for (const d of this.rearDoors) if (d) this.world.removeCollider(d, false)
   }
 }

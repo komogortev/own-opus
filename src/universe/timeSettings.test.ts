@@ -8,7 +8,7 @@ const mem = (init: Record<string, string> = {}) => {
 
 describe('TimeSettings', () => {
   it('defaults: pace ×1; crowd ×4 in dev builds, ×1 in release', () => {
-    expect(new TimeSettings(mem(), true).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+    expect(new TimeSettings(mem(), true).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy', combo: null, tier: 'adult' })
     expect(new TimeSettings(mem(), true).crowdSpeed()).toBe(4)
     expect(new TimeSettings(mem(), false).crowdSpeed()).toBe(1)
   })
@@ -17,7 +17,7 @@ describe('TimeSettings', () => {
     const s = new TimeSettings(mem())
     expect(s.set({ timeScale: 3 })).toBe(false)
     expect(s.set({ crowdSpeed: 8 })).toBe(false)
-    expect(s.get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+    expect(s.get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy', combo: null, tier: 'adult' })
   })
 
   it('stores only overrides, reloads them, and tells subscribers', () => {
@@ -27,7 +27,7 @@ describe('TimeSettings', () => {
     s.subscribe(() => calls++)
     expect(s.set({ timeScale: 2, crowdSpeed: 1 })).toBe(true)
     expect(JSON.parse(st.m.get(TIME_STORAGE_KEY)!)).toEqual({ timeScale: 2, crowdSpeed: 1 })
-    expect(new TimeSettings(st, true).get()).toEqual({ timeScale: 2, crowdSpeed: 1, grade: 'toy' })
+    expect(new TimeSettings(st, true).get()).toEqual({ timeScale: 2, crowdSpeed: 1, grade: 'toy', combo: null, tier: 'adult' })
     expect(new TimeSettings(st, true).crowdSpeed()).toBe(1) // the player's ×1 beats the dev default
     s.reset()
     expect(st.m.has(TIME_STORAGE_KEY)).toBe(false)
@@ -39,7 +39,7 @@ describe('TimeSettings', () => {
     expect(s.set({ grade: 'real' })).toBe(false)
     expect(s.set({ grade: 'pseudo-real' })).toBe(true)
     expect(s.get().grade).toBe('pseudo-real')
-    expect(s.set({ grade: 'toy' })).toBe(true)
+    expect(s.set({ grade: 'toy', combo: null, tier: 'adult' })).toBe(true)
   })
 
   it('a stored grade survives a reload (the pane once dropped it from a stale dev transform)', () => {
@@ -49,10 +49,37 @@ describe('TimeSettings', () => {
     expect(new TimeSettings(st).get().grade).toBe('pseudo-real')
   })
 
+  it('universe combination (owner 2026-12-07): T3 picked, stored and reloaded; refused rows are refused', () => {
+    const st = mem()
+    const s = new TimeSettings(st)
+    for (const bad of ['T1', 'M1', 'R1', 'P1']) expect(s.set({ combo: bad })).toBe(false)
+    expect(s.set({ combo: 'T3' })).toBe(true)
+    expect(JSON.parse(st.m.get(TIME_STORAGE_KEY)!)).toEqual({ combo: 'T3' })
+    expect(new TimeSettings(st).get().combo).toBe('T3')
+    expect(s.set({ combo: null, tier: 'adult' })).toBe(true)
+    expect(st.m.get(TIME_STORAGE_KEY)).toBe('{}')
+  })
+
+  it('travel tier (owner 2026-12-07): adult by default; dedicated stored and reloaded; an unknown tier is refused', () => {
+    const st = mem()
+    const s = new TimeSettings(st)
+    expect(s.get().tier).toBe('adult')
+    expect(s.set({ tier: 'arcade' as never })).toBe(false)
+    expect(s.set({ tier: 'dedicated' })).toBe(true)
+    expect(JSON.parse(st.m.get(TIME_STORAGE_KEY)!)).toEqual({ tier: 'dedicated' })
+    expect(new TimeSettings(st).get().tier).toBe('dedicated')
+  })
+
+  it('a stored combination no longer offered falls back to the default and keeps the rest', () => {
+    for (const raw of ['{"timeScale":2,"combo":"T1"}', '{"timeScale":2,"combo":"M1"}', '{"timeScale":2,"combo":7}']) {
+      expect(new TimeSettings(mem({ [TIME_STORAGE_KEY]: raw })).get()).toEqual({ timeScale: 2, crowdSpeed: null, grade: 'toy', combo: null, tier: 'adult' })
+    }
+  })
+
   it('a bad stored map is dropped (defaults win)', () => {
-    for (const raw of ['{"timeScale":3}', '{"pace":2}', 'not json', '{"grade":"real"}']) {
+    for (const raw of ['{"timeScale":3}', '{"pace":2}', 'not json', '{"grade":"real"}', '{"tier":"arcade"}']) {
       const st = mem({ [TIME_STORAGE_KEY]: raw })
-      expect(new TimeSettings(st).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy' })
+      expect(new TimeSettings(st).get()).toEqual({ timeScale: 1, crowdSpeed: null, grade: 'toy', combo: null, tier: 'adult' })
       expect(st.m.has(TIME_STORAGE_KEY)).toBe(false)
     }
   })

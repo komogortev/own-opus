@@ -62,6 +62,7 @@ describe('the window view is the world system (UNIVERSE-RUNTIME S3)', () => {
     expect(system.isActive).toBe(false) // a frame alone (the orbit view may be on screen) leaves the layer's camera alone
     layer.render(passOrderRenderer(() => undefined) as unknown as WebGLRenderer)
     expect(system.isActive).toBe(true)
+    expect(system.camera.far).toBe(system.reach.windowFarU) // the window pass's far plane is the layer's reach
     const u = system.params.unitsPerMetre
     const station = worldPose(layer.frames.station, time.t, makePose())
     const eye = layer.camera.position.clone().applyQuaternion(station.quaternion).add(station.position)

@@ -66,6 +66,23 @@ const NAMED_PRESETS: readonly Preset[] = [
     ],
   },
   {
+    // Mars on its real heights (owner 2026-12-14): land fractions over MOLA's −8,068 .. +21,134 m, cut on the drawn
+    // surface's own spread (2026-12-14, 20,000 even samples): 0.06 ≈ −6.3 km (Hellas, Argyre: ≈ 1 %), 0.19 ≈ −2.5 km
+    // (the northern plains below: ≈ 34 %), 0.28 ≈ +0.1 km (the datum: ≈ 22 %), 0.36 ≈ +2.4 km (the southern highlands
+    // below: ≈ 36 %), 0.5 ≈ +6.5 km (Tharsis and Elysium below: ≈ 7 %; the volcanoes above: ≈ 1 %). No sea, so no
+    // water bands: its sea level is its lowest point.
+    name: 'mars',
+    water: [],
+    land: [
+      [0, PALETTE['planet.mars.basin']],
+      [0.06, PALETTE['planet.mars.plains']],
+      [0.19, PALETTE['planet.mars.rust']],
+      [0.28, PALETTE['planet.mars.highland']],
+      [0.36, PALETTE['planet.mars.plateau']],
+      [0.5, PALETTE['planet.mars.summit']],
+    ],
+  },
+  {
     name: 'moon',
     water: [[0, PALETTE['tmpl.ext.module']], [0.6, PALETTE['tmpl.panelB']]],
     land: [[0, PALETTE['street.stone']], [0.4, PALETTE['tmpl.deco.stone']], [0.8, PALETTE['tmpl.panel']]],

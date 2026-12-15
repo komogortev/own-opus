@@ -65,8 +65,8 @@ describe('seats (L69a)', () => {
     w.walker.placeAt({ x: 0, y: 0, z: 1.5 }, { x: 0, y: 0, z: -1 })
     hold(w, 'KeyW', 90)
     expect(w.seated).not.toBeNull()
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }))
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' }))
     expect(w.seated).toBeNull()
     expect(at(w).z).toBeCloseTo(-0.55 - SEAT_STEP, 2)
     hold(w, 'KeyW', 60) // on toward the console: free

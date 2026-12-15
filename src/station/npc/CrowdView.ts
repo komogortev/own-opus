@@ -11,8 +11,8 @@ import { BoxGeometry, Group, Matrix4, Mesh, MeshToonMaterial, type Texture, type
 import type { CharacterLook } from '@/characters/generate'
 import { FigureBatch, bodyParts, limbPose, walkPose, bowLean, SEAT_SINK, type JointAngles, type PartPlacement } from '@/characters/figure'
 import { NameTags } from '@/characters/NameTags'
-import { LIFT_CAR, LIFT_DOOR_Z } from '../Lift'
-import { LIFT_DOOR, deckFloorY } from '../sectorLayout'
+import { LIFT_CAR, LIFT_DOOR_Z, LIFT_REAR_DOOR_Z } from '../Lift'
+import { LIFT_DOOR, LIFT_REAR_DECKS, deckFloorY } from '../sectorLayout'
 import type { StationCrowd } from './crowd'
 
 const CAPACITY = 256
@@ -45,14 +45,15 @@ export class CrowdView {
     this.car.scale.set(c.x1 - c.x0, 0.3, c.z1 - c.z0)
     this.group.add(this.car)
     for (const d of crowd.lift.opts.decks)
-      for (const side of [-1, 1]) {
-        const leaf = new Mesh(this.box, this.mats[1])
-        leaf.name = `lift:door-${d}`
-        leaf.scale.set(LIFT_DOOR / 2, 3, 0.08)
-        leaf.userData = { deck: d, side }
-        this.leaves.push(leaf)
-        this.group.add(leaf)
-      }
+      for (const z of LIFT_REAR_DECKS.includes(d) ? [LIFT_DOOR_Z, LIFT_REAR_DOOR_Z] : [LIFT_DOOR_Z])
+        for (const side of [-1, 1]) {
+          const leaf = new Mesh(this.box, this.mats[1])
+          leaf.name = z === LIFT_DOOR_Z ? `lift:door-${d}` : `lift:door-${d}-south`
+          leaf.scale.set(LIFT_DOOR / 2, 3, 0.08)
+          leaf.userData = { deck: d, side, z }
+          this.leaves.push(leaf)
+          this.group.add(leaf)
+        }
   }
 
   /** Once per rendered frame; `viewer` (his position) decides who gets a name tag. */
@@ -81,9 +82,9 @@ export class CrowdView {
     const c = LIFT_CAR
     this.car.position.set((c.x0 + c.x1) / 2, lift.carY - 0.15, (c.z0 + c.z1) / 2)
     for (const leaf of this.leaves) {
-      const { deck, side } = leaf.userData as { deck: number; side: number }
+      const { deck, side, z } = leaf.userData as { deck: number; side: number; z: number }
       const open = deck === lift.deck && lift.phase !== 'moving' ? lift.door : 0
-      leaf.position.set(side * (LIFT_DOOR / 4 + (open * LIFT_DOOR) / 2), deckFloorY(deck) + 1.5, LIFT_DOOR_Z)
+      leaf.position.set(side * (LIFT_DOOR / 4 + (open * LIFT_DOOR) / 2), deckFloorY(deck) + 1.5, z)
     }
   }
 

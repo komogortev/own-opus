@@ -126,6 +126,21 @@ export class SurfaceTerrain {
   private lastFocus = { x: NaN, y: NaN, z: NaN }
   private dirty = true
 
+  /** Does a drawn leaf cover the ground point `p` (planet-body metres)? (PLAN S4 H4.3: terrain under the eye.) */
+  covers(p: { x: number; y: number; z: number }): boolean {
+    return this.leaves.some((t) => this.tree.boundsDistance(t, p) <= 0)
+  }
+
+  /**
+   * The deepest drawn leaf's level over the ground point `p`, or -1 (H4.3). The built roots always cover the whole
+   * sphere, so `covers` alone is true over the coarsest tiles; this says how fine the drawn ground there is.
+   */
+  levelAt(p: { x: number; y: number; z: number }): number {
+    let level = -1
+    for (const t of this.leaves) if (t.level > level && this.tree.boundsDistance(t, p) <= 0) level = t.level
+    return level
+  }
+
   update(focus: { x: number; y: number; z: number }): void {
     if (this.disposed) return
     const t0 = performance.now()
@@ -186,6 +201,12 @@ export class SurfaceTerrain {
     this.evict()
     this.updateMs = performance.now() - t0
     this.maxUpdateMs = Math.max(this.maxUpdateMs, this.updateMs)
+  }
+
+  /** Builds one tile's buffers through this terrain's service (PLAN S4 H4.4: the vessel's ground, not drawn). */
+  buildTile(tile: TileId): Promise<TileBuffers> {
+    const { seed, params } = this.opts
+    return this.opts.service.build({ seed, params, tile, segments: this.tree.segments, skirtDepth: skirtDepthFor(this.tree.spacing(tile.level)) })
   }
 
   private request(tile: TileId, key: string): void {

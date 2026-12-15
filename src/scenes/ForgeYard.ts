@@ -8,7 +8,7 @@
  *
  * L77 (2026-12-07): the Tern is a vehicle. Walking into the helm seat (`pilotBed`) takes the helm: the game's ship
  * (`vehicles/tern.ts`, `Ship.ts`) moves the craft (the mounted asset and his walk); the `sails` set folded holds it
- * to manoeuvring speeds, raised opens the high speeds; F toggles the autopilot (hold course / stop); E leaves the helm
+ * to manoeuvring speeds, raised opens the high speeds; X toggles the autopilot (hold course / stop); F leaves the helm
  * and the seat at any point, on foot aboard; the autopilot keeps flying, or (off) the yacht coasts out.
  *
  * Dev menu → "Forge yard". `window.__forgeYard`: `feet()`, `place(x, y, z, hx?, hz?)`, `doors()`, `poses()`, `use()`,

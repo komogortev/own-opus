@@ -18,7 +18,8 @@ import { WebGLRenderer } from 'three'
 import { UniverseTime } from '@/universe/time'
 import { timeSettings } from '@/universe/timeSettings'
 import { activeProfile, prepareProfile } from '@/universe/activeProfile'
-import type { ScaleProfile } from '@/universe/profiles'
+import { profileKey } from '@/universe/combinations'
+import { stationMinPerUniverseS, type ScaleProfile } from '@/universe/profiles'
 import { resourceLedger } from './ledger'
 import { rendererPixelRatio } from '@/universe/device'
 
@@ -52,7 +53,7 @@ export class WorldRuntime {
   private readonly parts = new Map<string, Part>()
   private readonly renderers = new Map<RendererKind, WebGLRenderer>()
   private readonly offPace: () => void
-  private prepared: { grade: string; profile: Promise<ScaleProfile> } | null = null
+  private prepared: { key: string; profile: Promise<ScaleProfile> } | null = null
   private disposed = false
 
   constructor(private readonly builders: WorldBuilders = defaultBuilders) {
@@ -64,16 +65,18 @@ export class WorldRuntime {
     return this.disposed
   }
 
-  /** The profile the session plays (Settings → Time & scale), loaded once per grade. */
+  /** The profile the session plays (Settings → Time & scale), loaded once per grade and combination. */
   profile(): Promise<ScaleProfile> {
     const p = activeProfile()
-    if (this.prepared?.grade !== p.grade) this.prepared = { grade: p.grade, profile: prepareProfile(p) }
+    this.clock.stationMinPerS = stationMinPerUniverseS(p) // pseudo-real runs on real time (owner 2026-12-07)
+    const key = profileKey(p)
+    if (this.prepared?.key !== key) this.prepared = { key, profile: prepareProfile(p) }
     return this.prepared.profile
   }
 
-  /** The stamp a profile-dependent part is built under: a new grade rebuilds it on its next ask. */
+  /** The stamp a profile-dependent part is built under: a new grade or combination rebuilds it on its next ask. */
   profileStamp(): string {
-    return activeProfile().grade
+    return profileKey(activeProfile())
   }
 
   /**

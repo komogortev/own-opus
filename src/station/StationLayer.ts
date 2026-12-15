@@ -10,6 +10,7 @@
  *
  * Not a `Layer` (L1 contract): the interior is not a scale band; it is the station frame's own world.
  */
+import { worldPause } from '@/universe/pause'
 import {
   AmbientLight,
   BoxGeometry,
@@ -33,7 +34,7 @@ import type { SystemLayer } from '@/layers/system/SystemLayer'
 import { createToonGradient } from '@/layers/surface/tileMaterial'
 import { STAR_SPEC, type StarSpec } from '@/universe/scale'
 import { STATION_A, stationFrames, type StationFrames, type StationSpec } from '@/universe/station'
-import { makePose, worldPose } from '@/universe/frames'
+import { makePose, worldPose, type Pose } from '@/universe/frames'
 import { UniverseTime } from '@/universe/time'
 import { CameraRig, type RigInput } from '@/player/CameraRig'
 import { CharacterPawn } from '@/player/CharacterPawn'
@@ -47,6 +48,13 @@ import { StationPhysics } from './StationPhysics'
 import { StationWalker } from './StationWalker'
 import { WALK_BOXES } from './passages'
 import { OutsideView } from './outsideView'
+import { CollarHatches } from './collarHatch'
+import { collarThreshold } from './passages'
+import { berthPort, ternBerthPose, ternNode } from './ternBerth'
+import type { CarriedFrame } from '@/universe/frames'
+import type { PoseClock } from '@/entities/asset'
+import { MATED_IRIS, doorsOpenNear, ternWalkBoxes, ternWalkSkip } from './ternWalk'
+import { EXTERIOR } from '@/entities/defs/stationExterior'
 
 import { TourDriver } from './tour'
 import { StationCrowd } from './npc/crowd'
@@ -68,7 +76,6 @@ import { withViewOffset } from '@/render/viewOffset'
 
 /** The window pass's near plane, m, and far plane, layer units (the system's starfield shell is at 5e5). */
 const WINDOW_NEAR_M = 20
-const WINDOW_FAR_U = 6e5
 
 /** The glass tint, shared by the passages' see-through skin (no new colour literal: the palette guard, E1). */
 const GLASS_TINT = 0x9ad7ff
@@ -100,6 +107,8 @@ export interface StationLayerOptions {
   time?: UniverseTime
   /** The star seen through the windows (default: the toy star). */
   star?: StarSpec
+  /** Where he starts (feet, heading; station metres): default the spawn room by the lift (`SECTOR_SPAWN`). */
+  spawn?: { feet: readonly [number, number, number]; heading: readonly [number, number, number] }
 }
 
 export class StationLayer {
@@ -109,6 +118,9 @@ export class StationLayer {
   readonly backdropCamera = new PerspectiveCamera(65, 1, 20, 2e6)
   /** The solar wings from his eye while he is out in the passages (`outsideView.ts`, owner 2026-12-07). */
   readonly outside = new OutsideView()
+  /** The collar chambers' round outer hatches; dock 3's opens to the Tern's key (`game/ternKey.ts`). */
+  readonly collarHatches: CollarHatches
+  private threshold3Open = false
   /** Unit vector toward the star, station-local (set each frame). */
   private readonly sunLocal = new Vector3(0, 1, 0)
   readonly frames: StationFrames
@@ -178,6 +190,8 @@ export class StationLayer {
   readonly shadow: StationShadow
   private readonly stationPose = makePose()
   private readonly planetPose = makePose()
+  /** H4.6: the pose of the planet whose sky and sun the view is under, when not the station's (the Tern at another); false: the station's. */
+  skyPlanet: ((t: number, out: Pose) => boolean) | null = null
   private readonly camWorld = new Vector3()
   private readonly tmp = new Vector3()
   private readonly tmpQ = new Quaternion()
@@ -190,6 +204,9 @@ export class StationLayer {
   private constructor(physics: StationPhysics, opts: StationLayerOptions) {
     this.spec = opts.spec ?? STATION_A
     this.system = opts.system ?? null
+    // the Tern on the world's frame tree (owner 2026-12-08: "Yes, frame tree"): the orbit view's copy follows this one
+    this.ternNode = this.system ? ternNode(this.system.frames, this.spec.id) : null
+    if (this.ternNode) this.ternNode.clock = this.outside.tern.clock
     this.time = opts.time ?? new UniverseTime()
     this.frames = stationFrames(this.spec)
     this.physics = physics
@@ -198,6 +215,12 @@ export class StationLayer {
     this.venue = new VenueScene(physics, this.scene, this.gradient, grade)
     this.props = mountStationProps(this.scene, this.venue.colliders, this.gradient)
     this.rooms = mountRooms(this.scene, this.venue.colliders, this.gradient, grade)
+    this.collarHatches = new CollarHatches(this.scene, this.gradient) // round, the collars' bore (owner 2026-12-08)
+    // boarding the mated Tern (owner 2026-12-08: "Yes, both"): its decks in the station's physics once the draft loads;
+    // dock 3's threshold stands until its hatch is fully open
+    this.venue.colliders.setGroup('collar-3-threshold', [collarThreshold(EXTERIOR.docks[2]!)])
+    this.venue.colliders.commit()
+    void this.outside.tern.ready.then(() => this.setTernWalk(true))
     this.walker = new StationWalker(physics, WALK_BOXES, this.spec.artificialG)
     // the lift waits while he is inside (O74) only in the Mozart run, which sets it (`StationModule`; owner 2026-12-08: the
     // receptionist's "you cannot leave" "belongs to mozart scenario not station")
@@ -248,8 +271,8 @@ export class StationLayer {
     this.backdrop.add(this.sky.mesh)
     this.starRadiusM = (opts.star ?? STAR_SPEC).radiusM
 
-    const [x, y, z] = SECTOR_SPAWN.feet
-    const [hx, hy, hz] = SECTOR_SPAWN.heading
+    const [x, y, z] = (opts.spawn ?? SECTOR_SPAWN).feet
+    const [hx, hy, hz] = (opts.spawn ?? SECTOR_SPAWN).heading
     this.walker.placeAt({ x, y, z }, { x: hx, y: hy, z: hz })
   }
 
@@ -262,7 +285,7 @@ export class StationLayer {
   private buildInterior(boxes: readonly SectorBox[]): void {
     const byKind = new Map<BoxKind, SectorBox[]>()
     for (const b of boxes) {
-      if (!KIND_STYLE[b.kind] || b.gate || b.pavilion || b.doorLeaf) continue // gates with an id: the venue runtime; pavilion walls: `pavilionMesh`; a locked leaf: the door view
+      if (!KIND_STYLE[b.kind] || b.gate || b.pavilion || b.doorLeaf || b.hidden) continue // gates with an id: the venue runtime; pavilion walls: `pavilionMesh`; a locked leaf: the door view
       const list = byKind.get(b.kind) ?? []
       list.push(b)
       byKind.set(b.kind, list)
@@ -341,6 +364,37 @@ export class StationLayer {
     return deckAt(this.walker.feetY)
   }
 
+  /**
+   * The berthed Tern's decks in the station's physics: on while it lies at dock 3, off while it flies (the helm,
+   * `modules/ternHelm.ts`). A no-op until the draft has loaded.
+   */
+  setTernWalk(on: boolean): void {
+    const l = this.outside.tern.loaded
+    if (!l || this.disposed) return
+    this.venue.colliders.setGroup('tern-walk', on ? ternWalkBoxes(l.def, ternBerthPose(), ternWalkSkip(l.doors), berthPort().marker.axis) : null)
+    this.venue.colliders.commit()
+  }
+
+  /** At the Tern's helm the camera chases it outside: only the exterior is drawn (the decks would paint over it). */
+  exteriorOnly = false
+  /** Drawn between the system pass and the outside pass (PLAN S4 H4.3: the surface's tiles under the Tern), or null. */
+  nearPass: ((renderer: WebGLRenderer, eye: PerspectiveCamera) => void) | null = null
+  /** Called each frame before the outside pass draws, with the frame's dt and the eye (readouts R2: the motion cue). */
+  readonly beforeOutside = new Set<(dt: number, eye: PerspectiveCamera) => void>()
+  /** He holds a vehicle's helm (the Tern's): the composition routes only the interact key to the scene. */
+  vehicleHeld = false
+  /** PLAN S4 H4.5: he walks the Tern away from the berth (landed): his feet as if she lay at it, station metres; her doors read them. */
+  ternFeet: (() => Vector3) | null = null
+  /** The Tern's node on the world's frame tree (null without the world's system layer). */
+  readonly ternNode: { frame: CarriedFrame; clock?: PoseClock } | null
+
+  /** What the orbit view centres on: his feet, or at a helm the craft he flies (station metres). */
+  focusPoint(): [number, number, number] {
+    const g = this.vehicleHeld || this.ternFeet ? this.outside.tern.loaded?.group : undefined
+    if (g) return [g.position.x, g.position.y, g.position.z]
+    return [this.walker.position.x, this.walker.feetY, this.walker.position.z]
+  }
+
   /** One fixed step: universe time advances; the slot holder takes the input. */
   tick(dt: number): void {
     const t0 = performance.now()
@@ -355,20 +409,38 @@ export class StationLayer {
     this.elevator.step(dt, [this.walker]) // before his own step, like the lift's carry
     this.crowd.stepAt(dt, this.crowdSpeed, this.walker)
     this.rig.applyInput(input, dt)
+    if (this.ternNode) this.outside.tern.writeNode(this.ternNode.frame) // where she is now, for every view
     this.input.jump = false
     this.stepMs = performance.now() - t0
   }
 
-  /** Once per rendered frame: camera, body, backdrop. */
+  /** Once per rendered frame: camera, body, backdrop. Paused (pause world) the world's share gets no time; the camera does. */
   frame(dtFrame: number): void {
-    this.mood.update(dtFrame)
-    this.music.update(dtFrame, this.walker.position)
-    this.grade.update(dtFrame)
+    const dt = worldPause.paused ? 0 : dtFrame
+    this.mood.update(dt)
+    this.music.update(dt, this.walker.position)
+    this.grade.update(dt)
     this.figure.group.position.copy(this.walker.position)
     this.figure.group.quaternion.copy(this.walker.orientation)
     this.figure.update(this.walker)
     this.crowdView.update(this.walker.position, this.camera.position) // last frame's camera: a tag at it hides
     this.doorView.update()
+    this.collarHatches.frame(dt)
+    const dock3 = this.collarHatches.hatch('dock-3').open
+    const away = this.ternFeet?.()
+    this.outside.tern.setIris(away ? (doorsOpenNear(this.outside.tern.loaded?.doors ?? [], ternBerthPose(), away).has(MATED_IRIS) ? 1 : 0) : dock3) // the mated iris opens with its hatch; landed, as he comes
+    this.outside.tern.framePoses() // the sails (the console's button, `modules/ternHelm.ts`)
+    this.outside.setPort3Open(dock3 > 0) // and the collar's port plate behind it
+    if (dock3 >= 1 !== this.threshold3Open) {
+      this.threshold3Open = dock3 >= 1
+      this.venue.colliders.setGroup('collar-3-threshold', this.threshold3Open ? null : [collarThreshold(EXTERIOR.docks[2]!)])
+      this.venue.colliders.commit()
+    }
+    const doors = this.outside.tern.loaded?.doors
+    if (doors) {
+      const near = doorsOpenNear(doors, ternBerthPose(), away ?? new Vector3(this.walker.position.x, this.walker.feetY, this.walker.position.z))
+      this.outside.tern.setInnerDoors((d) => (near.has(d) ? 1 : 0)) // aboard only through the keyed hatch: the key is on him
+    }
     this.elevatorView.update()
     this.crowd.newFrame() // the next frame's extra crowd sub-steps get their budget back (R3 fix 4)
     this.dialogCam.update()
@@ -382,7 +454,7 @@ export class StationLayer {
 
     // Frames at universe time: station pose in the system frame, the planet's, the camera's.
     worldPose(this.frames.station, this.simTime, this.stationPose)
-    worldPose(this.frames.planet, this.simTime, this.planetPose)
+    if (!this.skyPlanet?.(this.simTime, this.planetPose)) worldPose(this.frames.planet, this.simTime, this.planetPose)
     const sq = this.stationPose.quaternion
     this.camWorld.copy(this.camera.position).applyQuaternion(sq).add(this.stationPose.position)
 
@@ -395,12 +467,12 @@ export class StationLayer {
       bc.updateProjectionMatrix()
     }
     bc.updateMatrixWorld()
-    this.lastFrameDt = dtFrame // the window pass (inside only) ticks the system with it
+    this.lastFrameDt = dt // the window pass (inside only) ticks the system with it; the motion cue moves its strokes by it
     // Sunlight: from the star toward planet-a, in the station's frame; the sky's up is away from the planet.
     const toStar = this.tmp.copy(this.planetPose.position).negate().normalize()
     this.skyUp.copy(this.camWorld).sub(this.planetPose.position).normalize()
     this.day = dayShare(this.skyUp, toStar)
-    this.sky.update(dtFrame, this.skyUp, this.day)
+    this.sky.update(dt, this.skyUp, this.day) // paused, the sky stands too
     this.starDim = 1 - 0.85 * this.day
     this.tmpQ.copy(sq).invert()
     const sunLocal = toStar.applyQuaternion(this.tmpQ)
@@ -421,11 +493,13 @@ export class StationLayer {
     // The player's focus (a view offset on the interior camera) zooms what the windows show too.
     withViewOffset(this.camera, this.backdropCamera, () => renderer.render(this.backdrop, this.backdropCamera))
     if (this.system) this.lookOut(this.lastFrameDt), withViewOffset(this.camera, this.system.camera, () => this.renderSystem(renderer))
+    this.nearPass?.(renderer, this.camera)
+    for (const f of this.beforeOutside) f(this.lastFrameDt, this.camera)
     this.outside.render(renderer, this.camera, this.sunLocal) // clears depth before it draws
     renderer.clearDepth()
     this.shadow.prepare(renderer)
     this.shadow.classify()
-    renderer.render(this.scene, this.camera)
+    if (!this.exteriorOnly) renderer.render(this.scene, this.camera)
     this.grade.end(renderer)
   }
 
@@ -445,11 +519,11 @@ export class StationLayer {
     cam.position.copy(this.camWorld).multiplyScalar(u)
     cam.quaternion.copy(bc.quaternion)
     cam.userData.baseFov = baseFov(this.camera) // the orbit view refits this shared camera from the design lens, not the fitted one
-    if (cam.fov !== bc.fov || cam.aspect !== bc.aspect || cam.near !== WINDOW_NEAR_M * u || cam.far !== WINDOW_FAR_U) {
+    if (cam.fov !== bc.fov || cam.aspect !== bc.aspect || cam.near !== WINDOW_NEAR_M * u || cam.far !== sys.reach.windowFarU) {
       cam.fov = bc.fov
       cam.aspect = bc.aspect
       cam.near = WINDOW_NEAR_M * u // no log depth on the interior renderer: a near plane far enough out for the planet's depth
-      cam.far = WINDOW_FAR_U // past the starfield's shell
+      cam.far = sys.reach.windowFarU // to the Sun on this system's scale (`universe/reach.ts`); the starfield rides the camera inside it
       cam.updateProjectionMatrix()
     }
     cam.updateMatrixWorld()
@@ -500,6 +574,7 @@ export class StationLayer {
     this.sky.dispose()
     this.crowdView.dispose()
     this.outside.dispose()
+    this.collarHatches.dispose()
     this.doorView.dispose()
     this.elevatorView.dispose()
     this.elevator.dispose()

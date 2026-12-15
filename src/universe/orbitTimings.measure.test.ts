@@ -7,7 +7,7 @@
  * Run alone: `npx vitest run src/universe/orbitTimings.measure.test.ts`
  */
 import { describe, expect, it } from 'vitest'
-import { PSEUDO_REAL, TOY, type ScaleProfile } from './profiles'
+import { PSEUDO_REAL_HITCHHIKER, TOY, type ScaleProfile } from './profiles'
 import { measureOrbitTimings, REAL, type OrbitTimings } from './orbitTimings'
 import { ISS_LAPS_PER_DAY, TOY_SPIN_PERIOD_S } from './scale'
 
@@ -48,12 +48,12 @@ export function timingsTable(rows: OrbitTimings[]): string {
 
 describe('orbit timings: measured against the ISS, Earth and the Moon (step 0)', () => {
   const toy = measureOrbitTimings(TOY)
-  const pseudo = measureOrbitTimings(PSEUDO_REAL)
+  const pseudo = measureOrbitTimings(PSEUDO_REAL_HITCHHIKER)
 
   it('KNOWN POSITIVE: a profile whose lap and spin are the real ones reads back ISS ratios', () => {
     const iss: ScaleProfile = {
-      ...PSEUDO_REAL,
-      station: { ...PSEUDO_REAL.station, parent: { ...PSEUDO_REAL.station.parent, rotationPeriodS: REAL.siderealDayS } },
+      ...PSEUDO_REAL_HITCHHIKER,
+      station: { ...PSEUDO_REAL_HITCHHIKER.station, parent: { ...PSEUDO_REAL_HITCHHIKER.station.parent, rotationPeriodS: REAL.siderealDayS } },
     }
     const m = measureOrbitTimings(iss, 1, REAL.stationPeriodS)
     expect(m.lapsPerDay).toBeCloseTo(15.49, 1)

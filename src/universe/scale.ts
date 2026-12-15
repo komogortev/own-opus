@@ -18,6 +18,7 @@ import type { QuadtreeParams } from '@/prefabs/planet/tiles/quadtree'
 import type { KeplerOrbit } from '@/layers/system/orbit'
 import { heightmapFor, heightmapRange, type HeightmapId } from './heightmaps'
 import { circularPeriod } from './frames'
+import { SOLAR } from './solarData'
 
 /** Real surface gravity for every planet class so far, m/s². */
 export const EARTH_G = 9.81
@@ -44,13 +45,29 @@ export interface PlanetSpec {
   seed: number
   /** Sea-level radius, m. */
   radiusM: number
-  /** Surface gravity at sea level, m/s². */
+  /** Surface gravity at sea level, m/s²: the planet's μ = g·R² (orbits, the system layer). */
   surfaceGravity: number
+  /**
+   * Gravity on the ground, m/s² (the surface layer: walking, dropped objects); unset = `surfaceGravity`. Pseudo-real
+   * scales `surfaceGravity` × 1/100 to keep orbits real-time and walks at the real value (owner 2026-12-08: "Yes, walk
+   * at 9.81"), as the station keeps its own `artificialG`.
+   */
+  walkGravity?: number
   /** Highest terrain above sea level as a fraction of the radius (taller than true scale on purpose). */
   relief: number
   /** Shape parameters of the terrain (unit-free); `maxHeight` comes from `relief`. */
   terrain?: Partial<Omit<TerrainParams, 'maxHeight'>>
-  /** SOI = radius × soiFactor (no Laplace SOI: the star has no mass in this spike yet). */
+  /**
+   * A moon's planet's μ = g·R², m³/s² (`moon.ts`, H4.6b, owner 2026-12-14: "Laplace radius"): set, the SOI is the
+   * Laplace radius round that planet, a·(μ / μ_planet)^0.4 (a = `orbit.semiMajorAxis`), and `soiFactor` is unused.
+   */
+  parentMu?: number
+  /**
+   * No air and no sea (H4.6b: the Moon): no haze over its ground, and no ground counts as water (its flat lowland plains
+   * sit at the base radius, where a planet's sea is). Unset = air and sea as the terrain makes them.
+   */
+  airless?: boolean
+  /** SOI = radius × soiFactor (no Laplace SOI round the star: it has no mass in this spike yet; a moon's, `parentMu`). */
   soiFactor: number
   colour: number
   /** semiMajorAxis in METRES. */
@@ -72,7 +89,7 @@ export interface PlanetSpec {
   moon?: PlanetSpec
 }
 
-/** The toy spin every planet had before profiles: 0.3 rad/s (≈ 20.9 s) `[proposal]`. Planet-b keeps it; planet-a turns slower (below). */
+/** The toy spin every planet had before profiles: 0.3 rad/s (≈ 20.9 s) `[proposal]`. Planet-a and planet-b turn slower (below: H4.6 gave planet-b a day of its own). */
 export const TOY_SPIN_PERIOD_S = (2 * Math.PI) / 0.3
 
 /** Planet-a's toy radius and the toy station's height above it (`station.ts` reads the height). */
@@ -118,7 +135,9 @@ export const PLANET_B: PlanetSpec = {
   soiFactor: 8,
   colour: 0xe0734f,
   orbit: { semiMajorAxis: 225_000, eccentricity: 0.2, period: 240, phase: 2.1, inclination: -0.08 },
-  rotationPeriodS: TOY_SPIN_PERIOD_S,
+  // planet-a's day at Mars's day / Earth's (owner 2026-12-13: "Planet-a's day ×1.03"): at 0.3 rad/s (`TOY_SPIN_PERIOD_S`)
+  // its ground ran at 1,050 m/s, faster than orbit, so nothing could land or stand on it (PLAN S4 H4.6)
+  rotationPeriodS: TOY_EARTH_SPIN_PERIOD_S * (SOLAR.mars.rotationH / SOLAR.earth.rotationH),
   obliquityDeg: 0,
 }
 
@@ -130,6 +149,17 @@ export function planetSpec(id: string): PlanetSpec {
   return s
 }
 
+/**
+ * A body's SOI over its radius: `soiFactor`, or for a moon (`parentMu` set) the Laplace radius round its planet,
+ * a·(μ / μ_planet)^0.4 with μ = g·R² (H4.6b). Unit-free, so a layer's scale and `walkGravity` cannot move it (the
+ * generator's own `params.parent` would need the planet's mass in each layer's units and gravity convention).
+ */
+export function soiFactorOf(spec: PlanetSpec): number {
+  if (spec.parentMu === undefined) return spec.soiFactor
+  const mu = spec.surfaceGravity * spec.radiusM * spec.radiusM
+  return (spec.orbit.semiMajorAxis * Math.pow(mu / spec.parentMu, 0.4)) / spec.radiusM
+}
+
 /** Generator params for a planet in a layer with `unitsPerMetre` (1 = metres: the surface). */
 export function planetParams(spec: PlanetSpec, unitsPerMetre: number): PlanetParams {
   const u = unitsPerMetre
@@ -139,7 +169,7 @@ export function planetParams(spec: PlanetSpec, unitsPerMetre: number): PlanetPar
     return {
       radius: spec.radiusM * u,
       surfaceGravity: spec.surfaceGravity * u,
-      soiFactor: spec.soiFactor,
+      soiFactor: soiFactorOf(spec),
       terrain: { ...spec.terrain, maxHeight, seaLevel: spec.heightmap.seaValue / max, exponent: 1 },
       heightmap: heightmapFor(spec.heightmap.id),
       preset: spec.palette,
@@ -149,11 +179,16 @@ export function planetParams(spec: PlanetSpec, unitsPerMetre: number): PlanetPar
   return {
     radius: spec.radiusM * u,
     surfaceGravity: spec.surfaceGravity * u,
-    soiFactor: spec.soiFactor,
+    soiFactor: soiFactorOf(spec),
     terrain: { ...spec.terrain, maxHeight },
     preset: spec.palette,
     polarIce: spec.polarIce,
   }
+}
+
+/** Generator params for the surface layer (metres): gravity on the ground is `walkGravity` when set. */
+export function surfaceParams(spec: PlanetSpec): PlanetParams {
+  return { ...planetParams(spec, 1), surfaceGravity: spec.walkGravity ?? spec.surfaceGravity }
 }
 
 /** The planet's descriptor in that layer's units. Every layer builds its planets through here. */

@@ -19,6 +19,8 @@ export interface StationInputOptions {
 
 export class StationInput {
   private readonly keys = new Set<string>()
+  /** Down when the view came back in: they act again once let go and pressed anew (`letGoFirst`). */
+  private readonly stale = new Set<string>()
   private readonly offs: (() => void)[] = []
   private frozenNow = false
 
@@ -32,8 +34,8 @@ export class StationInput {
       this.keys.add(k)
       o.onKey(k, e)
     }
-    const up = (e: KeyboardEvent) => this.keys.delete(layoutKey(e))
-    const blur = () => this.keys.clear()
+    const up = (e: KeyboardEvent) => (this.keys.delete(layoutKey(e)), this.stale.delete(layoutKey(e)))
+    const blur = () => (this.keys.clear(), this.stale.clear())
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', blur)
@@ -46,7 +48,16 @@ export class StationInput {
 
   /** 1 while the key bound to `a` is down (read through the live bindings), else 0. */
   held(a: ActionId): 0 | 1 {
-    return this.keys.has(keyBindings.get(a)) ? 1 : 0
+    const k = keyBindings.get(a)
+    return this.keys.has(k) && !this.stale.has(k) ? 1 : 0
+  }
+
+  /**
+   * Back from the orbit view: the keys down now (walk, arrow look) do nothing until let go (owner 2026-12-13: "do not
+   * change course while rotating in it"; review: an arrow held through the Tab close turned her on the first frame).
+   */
+  letGoFirst(): void {
+    for (const k of this.keys) this.stale.add(k)
   }
 
   /** Walk axes: forward/right ∈ {-1, 0, 1}, run while held. */
@@ -68,6 +79,7 @@ export class StationInput {
   /** Nothing held (a dialog or the melody keyboard opened: a held W must not keep walking under it). */
   clear(): void {
     this.keys.clear()
+    this.stale.clear()
   }
 
   /**

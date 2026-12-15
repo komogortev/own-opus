@@ -36,11 +36,11 @@ describe('bench modes', () => {
     expect(m.seat!.distance).toBeGreaterThan(radius / Math.sin((35 * Math.PI) / 360)) // the whole box fits the frame
   })
 
-  it('the hint says Tab switches the views and E uses (L70)', () => {
+  it('the hint says Tab switches the views and F uses (L70; F since 2026-12-08)', () => {
     const m = new ModeSwitch()
-    expect(m.hint(near, footprint)).toMatch(/^Tab inspect · E use/)
+    expect(m.hint(near, footprint)).toMatch(/^Tab inspect · F use/)
     expect(m.hint(far, footprint)).not.toMatch(/inspect/)
-    expect(m.hint(far, footprint)).toMatch(/E use/)
+    expect(m.hint(far, footprint)).toMatch(/F use/)
     m.toggle(near, footprint, whole, 35, 1)
     expect(m.hint(near, footprint)).toMatch(/^Tab walk/)
     expect(m.hint(near, footprint)).not.toMatch(/\bE\b/)

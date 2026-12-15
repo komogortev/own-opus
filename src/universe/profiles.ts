@@ -27,6 +27,8 @@ import { moonFor } from './moon'
 import { STATION_MIN_PER_UNIVERSE_S } from './time'
 import { HIGHEST_POINT_M, SOLAR, SUN, type RealBody } from './solarData'
 import { heightmapRange, type HeightmapId } from './heightmaps'
+import type { Calendar, DistanceCalibration } from './distance'
+import { realScaleProfile } from './realScaleProfile'
 
 export type ScaleGrade = 'toy' | 'pseudo-real' | 'real'
 export const SCALE_GRADES: readonly ScaleGrade[] = ['toy', 'pseudo-real', 'real']
@@ -43,6 +45,26 @@ export interface ScaleProfile {
   standsFor: Readonly<Record<string, string>>
   /** Star radius / orbit as a multiple of the real ratio (pseudo-real 10); unset = no promise (toy). */
   starVsOrbit?: number
+  /**
+   * Universe distance factor D (INBOX 01c2b984, `distance.ts`): the star orbits in `planets` are the grade's own × D
+   * (× any per-orbit factor in `distance`). 1 = the grade's own distances. Planet-local orbits never scale.
+   */
+  distanceFactor: number
+  /** The distance calibration applied (unset = the grade's own distances). */
+  distance?: DistanceCalibration
+  /** The calendar applied: home planet's day and the year rule (unset = the grade's own). */
+  calendar?: Calendar
+  /** The combination this profile was built from (`combinations.ts`); unset = its grade's own profile. */
+  comboId?: string
+  /** The travel tier the Moon carries (Earth → Moon one-way at first cosmic, s; `withMoonTier`); unset = the grade's Moon. */
+  moonTierS?: number
+  /** Station minutes per universe second; unset = `STATION_MIN_PER_UNIVERSE_S` (toy: 1 s = 1 station min). */
+  stationMinPerUniverseS?: number
+  /**
+   * Pseudo-real's modifiers on real values (`realScaleProfile.ts`, UNIVERSE-TIMINGS §12): distance, body size, the gravity
+   * the ship feels, time. Unset on toy (its bodies are not real × anything).
+   */
+  modifiers?: { distance: number; body: number; gravity: number; time: number }
 }
 
 /** A planet with its Moon (Q100), for a station of `station`'s orbit round it. */
@@ -61,6 +83,7 @@ export const TOY: ScaleProfile = {
   planets: PLANET_SPECS.map((p) => (p.id === PLANET_A.id ? TOY_EARTH : p)),
   station: { ...STATION_A, parent: TOY_EARTH },
   standsFor: {},
+  distanceFactor: 1,
 }
 
 export interface PseudoRealFactors {
@@ -109,7 +132,7 @@ export function pseudoReal(f: PseudoRealFactors = PSEUDO_REAL_FACTORS): ScalePro
   const station = { ...STATION_A, altitudeM: f.stationAltitudeRealM * f.size, artificialG: EARTH_G }
   // Earth's own colours on its real heights (outside-world 2026-12-05); toy keeps the temperate bands (Q104).
   const a = withMoon({ ...pseudoPlanet(PLANET_A, SOLAR.earth, HIGHEST_POINT_M.earth, f, { id: 'earth', seaValue: 2.5 }), palette: 'earth' }, station)
-  const b = pseudoPlanet(PLANET_B, SOLAR.mars, HIGHEST_POINT_M.mars, f, { id: 'mars', seaValue: heightmapRange('mars').min })
+  const b = { ...pseudoPlanet(PLANET_B, SOLAR.mars, HIGHEST_POINT_M.mars, f, { id: 'mars', seaValue: heightmapRange('mars').min }), palette: 'mars' }
   return {
     grade: 'pseudo-real',
     label: 'Pseudo-real',
@@ -119,14 +142,22 @@ export function pseudoReal(f: PseudoRealFactors = PSEUDO_REAL_FACTORS): ScalePro
     station: { ...station, parent: a },
     standsFor: { [a.id]: 'earth', [b.id]: 'mars' },
     starVsOrbit: f.starVsOrbit,
+    distanceFactor: 1,
   }
 }
 
-export const PSEUDO_REAL: ScaleProfile = pseudoReal()
+/** The first pseudo-real profile (SolarHitchHiker balance, 2026-12-03): kept for comparison, not offered in Settings. */
+export const PSEUDO_REAL_HITCHHIKER: ScaleProfile = { ...pseudoReal(), label: 'Pseudo-real (SolarHitchHiker balance)', available: false }
+
+/** Pseudo-real (owner 2026-12-07: "The real scale seems good to be default as first profile pseudo-real"): real × 1/100, real time. */
+export const PSEUDO_REAL: ScaleProfile = realScaleProfile()
 
 export function profileFor(grade: ScaleGrade): ScaleProfile | undefined {
   return grade === 'toy' ? TOY : grade === 'pseudo-real' ? PSEUDO_REAL : undefined
 }
+
+/** Station minutes per universe second for a profile. */
+export const stationMinPerUniverseS = (p: ScaleProfile): number => p.stationMinPerUniverseS ?? STATION_MIN_PER_UNIVERSE_S
 
 /** Station lap in universe seconds for a profile (physical: μ = g·R²). */
 export const stationPeriodS = (p: ScaleProfile): number => stationOrbit(p.station).period

@@ -28,8 +28,10 @@ import { buildQuartersBed } from '@/episodes/quartersBed'
 import { PhaseTalk } from '@/episodes/phaseTalk'
 import { TalkMarkers } from '@/ui/talkMarkers'
 import { mountInteractHint } from '@/ui/interactHint'
+import { arView } from '@/ui/arView'
+import { mountHelmReadouts } from './helmReadouts'
 import { mountGoalHint, mountPlayerClock } from '@/ui/playerClock'
-import { Interaction, withCeilingStand } from '@/game/interaction'; import { withInteriorPoints } from '@/game/interiorPoints'
+import { Interaction, withCeilingStand } from '@/game/interaction'; import { withCassette } from '@/game/cassettePoint'; import { worldNowS, worldPause } from '@/universe/pause'; import { withInteriorPoints } from '@/game/interiorPoints'; import { spawnFor, ternKeyFob, ternKeySeed, withTernKey } from '@/game/ternKey'; import { TernHelm, withTernHelm } from './ternHelm'; import { MemoryWorldSave } from '@/experiences/contract'
 import { conversationFor } from '@/game/conversation'
 import { checkPresented, gateChoice, meditateQuestion, routeChoice } from '@/game/choiceRouter'
 import { pieceNotMade } from '@/narrative/content/playbackContent'
@@ -156,8 +158,8 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     const renderer = (this.renderer = world.renderer('interior'))
     const canvas = renderer.domElement
     canvas.tabIndex = 0
-    const views = (this.views = new StationViews({ world, container, orbit: this.opts.orbit, onChange: (v) => this.emit('station:view', v),
-      feet: () => (this.layer ? [this.layer.walker.position.x, this.layer.walker.feetY, this.layer.walker.position.z] : [0, 0, 0]),
+    const views = (this.views = new StationViews({ world, container, orbit: this.opts.orbit, onChange: (v) => (this.emit('station:view', v), v === 'inside' && (this.input?.letGoFirst(), this.pointer?.pauseHover(), this.pointer?.capture())), // back in: keys held through it wait to be let go, the mouse steers again (where the lock is refused, after a click: owner 2026-12-13 "Click to steer")
+      feet: () => this.layer?.focusPoint() ?? [0, 0, 0], // at the Tern's helm, the Tern (frame tree, owner 2026-12-08)
       onSize: (w, h) => this.layer && fitCamera(this.layer.camera, w, h) })) // portrait keeps the fov across (mobile M0)
     this.track('views', () => (views.dispose(), (this.views = undefined)))
 
@@ -173,7 +175,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       import('@/episodes/episodeStart'),
     ])
     const profile = await world.profile() // Settings → Time & scale (owner 2026-12-03), read once per session and grade
-    const layer = await StationLayer.create({ time: this.time, spec: profile.station, star: profile.star, system: await systemPart(world) }) // the windows look out on the world's system (S3)
+    const layer = await StationLayer.create({ time: this.time, spec: profile.station, star: profile.star, system: await systemPart(world), spawn: spawnFor(this.autoStart) }) // the windows look out on the world's system (S3)
     this.layer = layer
     this.track('layer', () => {
       const before = this.info()
@@ -216,7 +218,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
         } else canvas.focus()
       },
     })
-    const ui = mountDialogue(container, dialog, { melodyOpen: () => !!this.melody?.isOpen, onAdvance: (l) => void (this.concert?.voice.said[this.concert.voice.said.length - 1]?.text === l.text && this.concert.voice.advance()) })
+    const ui = mountDialogue(container, dialog, { now: worldNowS, melodyOpen: () => !!this.melody?.isOpen, onAdvance: (l) => void (this.concert?.voice.said[this.concert.voice.said.length - 1]?.text === l.text && this.concert.voice.advance()) })
     this.dialog = dialog; this.ui = ui
     this.track('dom', () => (dialog.dispose(), ui.dispose(), (this.dialog = this.ui = undefined)))
     engine.on(narrative.NARRATIVE_EVENTS.CHOICE_PRESENTED, (p) => {
@@ -292,7 +294,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       state: () => engine.state,
       motifs: engine.motifs,
       showStance: () => narrative.rulesFor(engine.state).stanceHints,
-      now: () => performance.now() / 1000,
+      now: worldNowS, // the world clock (pause world)
       clock: () => this.clock.minutes,
       onMotif: (id) => void concert.motif(id),
       bindCast: (npcId, cast) => (wiring.bind(npcId, cast), layer.crowd.dressRecurring(npcId, cast)), // Q90: their own face
@@ -300,10 +302,10 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     })
     this.talk = talk
     // Interaction by key (owner 2026-12-03): markers over people with a dialog, a hint for what is in reach.
-    const markers = new TalkMarkers(); layer.scene.add(markers.group)
-    const hint = mountInteractHint(container, () => this.interaction?.interact()); this.track('player-clock', mountPlayerClock(container, this.clock)); this.track('goal-hint', mountGoalHint(container, () => opening.goal)) // 2026-12-04: a clock he can see; O96: his goal
+    const markers = new TalkMarkers(); layer.scene.add(markers.group); const worldSave = new MemoryWorldSave({ items: [ternKeySeed()] }), keyFob = ternKeyFob(layer.scene, worldSave), helm = new TernHelm(layer); helm.steerPaused = () => !!this.pointer?.hoverPaused; this.track('tern-key', keyFob.dispose); this.track('tern-helm', helm.dispose); this.track('tern-helm-view', this.on('station:view', (v) => helm.watch(v === 'orbit'))) // the Tern key on dock 3's floor (inventory I1+I2, owner 2026-12-08); in memory until I3
+    const hint = mountInteractHint(container, () => this.interaction?.interact()); this.track('player-clock', mountPlayerClock(container, this.clock)); this.track('goal-hint', mountGoalHint(container, () => opening.goal)); this.track('helm-readouts', mountHelmReadouts(container, layer, helm)) // 2026-12-04: a clock he can see; O96: his goal; readouts R1–R3 (`helmReadouts.ts`)
     const music = cassetteMod.mountMusicRoom(layer.rooms.rooms.flatMap((r) => r.placements), () => this.engine?.state, (sp, t) => (ui.say(sp, t, 'bark'), this.story.say(`music: ${t}`))); this.track('music-room', music.dispose) // O97: instruments on E
-    this.interaction = new Interaction(withInteriorPoints({ elevator: layer.elevator, lift: layer.crowd.lift, placements: () => layer.rooms.rooms.flatMap((r) => r.placements), present: (q) => this.dialog?.present(q) }, withCeilingStand(layer, cassetteMod.withMusicRoom(music, { // Q141 ceiling stand; Q160 Q163
+    this.interaction = new Interaction(withTernHelm(helm, withTernKey(worldSave, () => this.time.t, withInteriorPoints({ elevator: layer.elevator, lift: layer.crowd.lift, placements: () => layer.rooms.rooms.flatMap((r) => r.placements), present: (q) => this.dialog?.present(q) }, withCeilingStand(layer, cassetteMod.withMusicRoom(music, withCassette(concert, { // Q141 ceiling stand; Q160 Q163; pause world: the cassette on F
       pawns: () => layer.crowd.pawns,
       feet: () => ({ x: layer.walker.position.x, y: layer.walker.feetY, z: layer.walker.position.z }),
       dialogOpen: () => !!this.dialog?.open || !!this.endHost?.querySelector('[data-testid=end-card]'), stageBusy: () => !!this.concert?.performing,
@@ -317,7 +319,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
         hint.show(opening.hint(target), concert.recorderHint({ x: layer.walker.position.x, y: layer.walker.feetY + 1, z: layer.walker.position.z }, !!this.dialog?.open || !!this.melody?.isOpen))
       },
       story: this.story,
-    }))))
+    })))), keyFob, layer.collarHatches.hatch('dock-3'))))
     this.track('interact', () => {
       layer.scene.remove(markers.group)
       markers.dispose()
@@ -511,8 +513,9 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       consume: (k, e) => !!this.ui?.key(k, e.repeat) || !!this.dialog?.handleKey(k, e.repeat),
       onKey: (k, e) => {
         const layer = this.layer
-        if (k === 'tab' && !e.repeat && this.views?.canOrbit) return void (e.preventDefault(), this.views.toggle()) // Q105: out ↔ in
-        if (!layer || this.view !== 'inside') return // outside, only Tab is his
+        if (k === 'tab' && !e.repeat && this.views?.canOrbit) return void (e.preventDefault(), this.views.toggle()) // Q105: out ↔ in (at the Tern's helm too: the orbit view follows her node)
+        if (keyBindings.action(k) === 'arView' && !this.melody?.isOpen) return void (!e.repeat && arView.toggle()) // readouts F6: Z, everywhere (helm, ashore, Tab view); the open melody keyboard plays Z as C4
+        if (!layer || this.view !== 'inside' || (layer.vehicleHeld && keyBindings.action(k) !== 'interact') || (layer.ternFeet && !['interact', 'jump'].includes(keyBindings.action(k) ?? ''))) return // outside, only Tab is his; at a helm, the helm's keys; out of the landed Tern (H4.5), walk, jump and use
         // Actions come from the player's bindings (Settings → Controls), read on every press.
         const act = keyBindings.action(k)
         const once = !e.repeat
@@ -527,10 +530,8 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
         if (act === 'interact' && once) this.interaction?.interact()
         if (act === 'meditate' && once && !this.dialog?.open)
           this.dialog?.present(meditateQuestion())
-        if (act === 'crowdSpeed' && once) layer.crowdSpeed = layer.crowdSpeed === 1 ? DEV_CROWD_SPEED : 1
         if (act === 'visitors' && once) layer.crowd.arrivals(10)
         if (this.melody && act === 'melody' && once) this.melody.open()
-        if (act === 'cassettePlay' && once) this.cassetteKey('p')
         if (act === 'cassetteRewind' && once) this.cassetteKey('r')
       },
     })
@@ -542,8 +543,8 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     this.track('listener', () => (pointer.dispose(), (this.pointer = undefined)))
   }
 
-  /** P play/stop, R rewind: only within reach of the cassette player [proposal]. */
-  private cassetteKey(k: 'p' | 'r'): void {
+  /** R rewind, only within reach of the cassette player [proposal]; play/stop is F at it (`game/cassettePoint.ts`). */
+  private cassetteKey(k: 'r'): void {
     const w = this.layer?.walker
     if (w) this.concert?.key(k, { x: w.position.x, y: w.feetY + 1, z: w.position.z })
   }
@@ -644,8 +645,8 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
     if (this.reachAcc >= 1 / REACH_HZ) (this.reachAcc = 0), this.interaction?.refresh()
     const t1 = performance.now()
     this.concert?.cassette?.deck.tick()
-    this.concert?.voice.tick(performance.now() / 1000)
-    this.concert?.cassette?.device.spin(dtFrame, !!this.concert?.cassette?.deck.playing)
+    this.concert?.voice.tick(worldNowS()) // the world clock: the lines wait out a pause
+    this.concert?.cassette?.device.spin(worldPause.paused ? 0 : dtFrame, !!this.concert?.cassette?.deck.playing)
     layer.frame(dtFrame)
     this.views?.frame(dtFrame, () => layer.render(renderer))
     const t2 = performance.now()
@@ -691,7 +692,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       },
       time: {
         clockLabel: this.clock.label(),
-        timeScale: this.time.scale,
+        timeScale: this.time.scale, minPerUniverseS: this.time.stationMinPerS,
         shift: (this.shifts?.shiftId ?? '').split(':')[0]!,
         guards: [...(this.shifts?.guards.keys() ?? [])],
         staff: this.shifts?.staff.size ?? 0,
@@ -702,7 +703,7 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
       story: storyLine(this.engine?.state, this.story.last),
       cassette: c ? { place: c.device.place, transport: c.deck.transport, notes: this.engine?.state.opus.userMelody?.notes.length, last: this.concert?.lastCassette ?? '' } : undefined,
       lastEvent: this.lastEvent,
-      pointer: { locked: !!this.pointer?.locked(), refused: !!this.pointer?.lockRefused, hoverLook: this.pointer?.hoverLook ?? true },
+      pointer: { locked: !!this.pointer?.locked(), refused: !!this.pointer?.lockRefused, hoverLook: this.pointer?.hoverLook ?? true, paused: !!this.pointer?.hoverPaused },
     }))
   }
 
@@ -720,7 +721,5 @@ export class StationModule extends SceneModule implements SceneActionProvider, E
 /** The game's days (owner 2026-12-02): the Resident episodes are the free roaming between them `[inferred]`. */
 
 
-/** Dev speed-up for NPCs and the lift (F). */
-const DEV_CROWD_SPEED = 4
 
 const GAME_SEQUENCE = ['Opening', 'Zoo', 'Reception', 'Concert'] as const

@@ -74,6 +74,8 @@ export function directorLine(v: DirectorView): string {
 export interface TimeView {
   clockLabel: string
   timeScale: number
+  /** Station minutes per universe second (the profile's clock). */
+  minPerUniverseS?: number
   /** Today's guard shift id ('' before the first). */
   shift: string
   guards: string[]
@@ -88,7 +90,7 @@ export function timeLine(v: TimeView): string {
   const talk = v.talk ? `  talk (${v.talk.phase}) ${v.talk.interactions}` : ''
   const night = v.nightDuty === null ? '' : `  night duty: ${v.nightDuty}`
   const guards = v.guards.join(', ') || '—'
-  return `${v.clockLabel}${v.timeScale !== 1 ? ` (pace ×${v.timeScale}: a day is ${stationDayRealMin(v.timeScale)} min)` : ''}  guards (${v.shift}): ${guards}  staff ${v.staff}${night}  ${v.barista ?? 'no barista'} at the café${talk}  (${keyLabel(keyBindings.get('meditate'))}: meditate)`
+  return `${v.clockLabel}${v.timeScale !== 1 ? ` (pace ×${v.timeScale}: a day is ${+stationDayRealMin(v.timeScale, v.minPerUniverseS).toFixed(1)} min)` : ''}  guards (${v.shift}): ${guards}  staff ${v.staff}${night}  ${v.barista ?? 'no barista'} at the café${talk}  (${keyLabel(keyBindings.get('meditate'))}: meditate)`
 }
 
 export function storyLine(st: NarrativeState | undefined, lastStory: string): string {
@@ -130,20 +132,22 @@ export function helpLine(): string {
     `${b('ceiling')} ceiling`,
     '0–3 deck',
     `${b('nextEpisode')} episode`,
-    `${b('crowdSpeed')} crowd speed`,
     `${b('visitors')} visitors`,
     `${b('melody')} melody keyboard`,
     `${b('meditate')} meditate`,
-    `${b('cassettePlay')}/${b('cassetteRewind')} cassette`,
+    `${b('interact')}/${b('cassetteRewind')} cassette`,
+    `${b('pause')} pause`,
     'Esc menu · Settings → Controls rebinds',
   ].join(' · ')
 }
 
 /** The mouse line: captured, refused (the app pane) with the hover-look state, or neither. */
-export function pointerLine(p: { locked: boolean; refused: boolean; hoverLook: boolean }): string {
+export function pointerLine(p: { locked: boolean; refused: boolean; hoverLook: boolean; paused?: boolean }): string {
   return p.locked
     ? 'mouse captured: move to look · Esc releases'
-    : p.refused
+    : p.refused && p.paused && p.hoverLook
+      ? 'mouse capture refused by this browser (the app pane does): click to steer (hover look waits after Tab) · drag · arrow keys'
+      : p.refused
       ? `mouse capture refused by this browser (the app pane does): hover look ${p.hoverLook ? 'ON' : 'off'} (L) · drag · arrow keys`
       : 'click to capture the mouse (move to look) · or drag · or arrow keys'
 }
@@ -174,7 +178,7 @@ export interface HudSources {
   story: string
   cassette: CassetteView | undefined
   lastEvent: string
-  pointer: { locked: boolean; refused: boolean; hoverLook: boolean }
+  pointer: { locked: boolean; refused: boolean; hoverLook: boolean; paused?: boolean }
 }
 
 /** Today's 16 HUD lines, in order (the 12th is blank). */
@@ -191,7 +195,7 @@ export function hudLines(h: HudSources): string[] {
     `walked ${w.distanceWalked.toFixed(0)} m  fell-through ${w.fallThroughSteps}  camera clear ${layer.pawn.cameraClear.toFixed(1)} m  slot: ${layer.rig.slot.slotId}` +
       (tour ? `  [tour ${tour.index}/${tour.route.length}${tour.stuck ? ' STUCK at ' + tour.current?.label : ''}]` : ''),
     `colliders ${layer.physics.staticColliders} static + ${layer.venue.colliders.colliderCount} venue  boxes drawn ${layer.drawnBoxes}`,
-    `NPCs ${layer.crowd.pawns.length}${layer.crowdSpeed > 1 ? ` ×${layer.crowdSpeed} (F: real time)` : ' ×1 (F: speed up)'}  crowd step ${layer.crowd.stepMs.toFixed(2)} ms  lift ${layer.crowd.lift.phase} deck ${layer.crowd.lift.deck} (${layer.crowd.lift.carY.toFixed(1)} m)  trips ${layer.crowd.lift.trips}`,
+    `NPCs ${layer.crowd.pawns.length}${layer.crowdSpeed > 1 ? ` ×${layer.crowdSpeed} (menu: Time & scale)` : ' ×1'}  crowd step ${layer.crowd.stepMs.toFixed(2)} ms  lift ${layer.crowd.lift.phase} deck ${layer.crowd.lift.deck} (${layer.crowd.lift.carY.toFixed(1)} m)  trips ${layer.crowd.lift.trips}`,
     directorLine(h.director),
     timeLine(h.time),
     `story: ${h.story}`,

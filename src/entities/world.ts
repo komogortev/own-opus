@@ -24,6 +24,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshPhongMaterial,
   MeshToonMaterial,
   Quaternion,
   Vector3,
@@ -52,6 +53,10 @@ import {
   type Primitive,
   type Vec3,
 } from './types'
+
+/** The `gloss` shader's highlight colour slot (the star's key light) and its sharpness. */
+const GLINT_SLOT = 'tmpl.ext.light.key'
+const GLOSS_SHININESS = 60
 
 export interface EntityWorldOptions {
   scene: Scene
@@ -434,6 +439,8 @@ export class EntityWorld {
     const shader = part.shader ?? 'toon'
     if (shader === 'glass') return new MeshBasicMaterial({ color, transparent: true, opacity: part.opacity!, depthWrite: false })
     if (shader === 'unlit') return new MeshBasicMaterial({ color })
+    // the star's glint (owner 2026-12-08: "black reflective to sun"): the highlight in the key light's colour
+    if (shader === 'gloss') return new MeshPhongMaterial({ color, specular: this.palette.color(GLINT_SLOT), shininess: GLOSS_SHININESS })
     const m = new MeshToonMaterial({ color, gradientMap: def.ramp === 'none' ? null : this.palette.ramp() })
     if (this.look) patchPropMaterial(m, this.look, { chamfered: this.chamfered(part), ao })
     return m

@@ -450,6 +450,7 @@ export const PALETTE = {
   // the station exterior (Q88, ref 19, `entities/defs/stationExterior.ts`) [proposal]: the ring's dark module shells
   // (a step lighter than the recess, so a module reads against black space) and the exterior scene's space and light
   'tmpl.ext.module': 0x46505b, // dark module shell on the technical ring
+  'tmpl.ext.solarCell': 0x05070c, // solar cell blankets: near black, a touch of blue; they glint on the gloss shader (owner 2026-12-08)
   'tmpl.ext.inlay': 0x7a8794, // Q150 hull plating: cool metal inlay plate, between panel grey and hardware grey
   'tmpl.ext.foil': 0xb08d4a, // Q150 hull plating: gold thermal foil (a little colour on the white body)
   'tmpl.ext.space': 0x04060a, // space behind the station (scene background)
@@ -468,6 +469,14 @@ export const PALETTE = {
   'planet.earth.mountain': 0x8a7356, // mountains from ≈ 2 km, brown
   'planet.earth.high': 0xa38f78, // high plateaus
   'planet.ice': 0xf4f4f8, // snow and the polar ice caps (`polarIce`)
+  // Mars on its real heights (owner 2026-12-14: "mars shares earth palette and should have own"; `prefabs/planet/palettes.ts`
+  // 'mars') [proposal]: dust and rust, every band red over green over blue. Heights from MOLA, −8.1 to +21.1 km.
+  'planet.mars.basin': 0xc99a74, // Hellas and the deepest basins: pale settled dust
+  'planet.mars.plains': 0x8a4f35, // the northern lowlands: dark basaltic rust
+  'planet.mars.rust': 0xad603c, // around the datum: rust red
+  'planet.mars.highland': 0xc27c4c, // the southern highlands: butterscotch
+  'planet.mars.plateau': 0xcf9665, // Tharsis and Elysium: dusty orange
+  'planet.mars.summit': 0xdbb28a, // the volcano summits: pale tan
   // the orbit view's overlay on the planet (outside-world 2026-12-05, `layers/system/groundTrack.ts`) [proposal]
   'orbit.track.past': 0xffa733, // the laps flown: amber
   'orbit.track.next': 0xffffff, // the lap ahead
@@ -497,7 +506,18 @@ export const PALETTE = {
   'yacht.strip': 0xffb35c, // warm inset deck strips (unlit)
   'yacht.lens': 0xffd08a, // the yacht's eye: one glowing round lens per flank (unlit)
   'yacht.rig': 0x9aa6b4, // rigging lines converging on the hull (lines)
+  'yacht.coat.purple': 0x7b4fc9, // one Tern's outside hull coat, the berthed one at dock 3 (owner 2026-12-08: "say purple"; a mount's `paint`, not a part's slot) [proposal shade]
+  'yacht.shadow': 0x000000, // her drop shadow's fill, straight down under her (unlit, translucent; S4 H4.4 cue 2) [proposal]
+  'yacht.shadowRim': 0xbfe8ff, // the drop shadow's rim line: what reads on dark ground and at night (unlit) [proposal]
   'yacht.seam': 0x7f9bbb, // structure lines on the film: radials and the band seam (lines)
+  // the HUD's speed gauge (readouts R1, 2026-12-14): the toon outline, the fill in the Tern's purple family [proposal]
+  'hud.outline': 0x09090b,
+  'hud.gauge': 0xa78bfa,
+  // the motion cue (readouts R2, 2026-12-14): wind strokes in air, dust out of it (unlit lines) [proposal]
+  'hud.wind': 0xf4f4f5,
+  'hud.dust': 0xc4c4cc,
+  // her own orbit line (readouts R5, 2026-12-14): where she goes if he lets go, fading ahead (unlit line) [proposal]
+  'hud.path': 0xc4b5fd,
   // reserved (P2): no part uses it yet
   [ACCENT]: 0xf59e0b,
 } as const satisfies Readonly<Record<string, number>>
@@ -507,4 +527,9 @@ export type PaletteSlot = keyof typeof PALETTE
 /** The colour in a slot. Typed: an unknown slot does not compile. */
 export function paint(slot: PaletteSlot): number {
   return PALETTE[slot]
+}
+
+/** A slot as a CSS colour (`#rrggbb`), for DOM overlays. */
+export function cssPaint(slot: PaletteSlot): string {
+  return `#${PALETTE[slot].toString(16).padStart(6, '0')}`
 }

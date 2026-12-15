@@ -20,10 +20,10 @@ function rig(orbit?: OrbitViewFactory) {
 
 /** An orbit view that lends the space canvas like the real one and counts its frames. */
 function orbitFactory() {
-  const made: { focus?: readonly number[]; frames: number; disposed: boolean }[] = []
-  const factory: OrbitViewFactory = async (world, container, focusM) => {
+  const made: { focus?: readonly number[]; focusNow?: () => readonly number[]; frames: number; disposed: boolean }[] = []
+  const factory: OrbitViewFactory = async (world, container, focusM, focusNow) => {
     const off = world.attach('space', container, () => undefined)
-    const v = { focus: focusM, frames: 0, disposed: false }
+    const v = { focus: focusM, focusNow, frames: 0, disposed: false }
     made.push(v)
     return { frame: () => void v.frames++, dispose: () => ((v.disposed = true), off()) } satisfies OrbitView
   }
@@ -44,6 +44,7 @@ describe('StationViews', () => {
     expect(container.contains(interior)).toBe(false)
     expect(container.firstChild).toBe(world.renderer('space').domElement)
     expect(o.made[0]!.focus).toEqual([1, 2, 3])
+    expect(o.made[0]!.focusNow?.()).toEqual([1, 2, 3]) // what he drives, read live each frame (owner 2026-12-13)
     const inside = vi.fn()
     views.frame(0.016, inside)
     expect(inside).not.toHaveBeenCalled()

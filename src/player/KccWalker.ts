@@ -47,6 +47,19 @@ export interface WalkInput {
 /** How far below the feet a walkable surface still counts as the tread he stands on (slope limit), m [proposal]. */
 export const TREAD_REACH = 0.1
 
+/**
+ * The skin settle's reach, m (PLAN S4 H4.1, owner 2026-12-12: "Gate on walker too"). Rapier's controller keeps the
+ * capsule `offset` (2 cm) off the ground only to within a few mm per step (measured 19.8–28.8 mm on a flat patch),
+ * which shows as single-step pops of 1–12 mm in his path. After the move, a grounded walker whose gap differs from the
+ * skin by no more than this is set to the skin exactly; a larger difference (a stair edge, a lip: the ray under him hit
+ * another face than the one he stands on) is left to the controller.
+ */
+export const SKIN_SETTLE_M = 0.015
+/** Where the settle holds him: this far beyond the controller's `offset`, so moving parallel he is never in contact, m. */
+export const SKIN_CLEAR_M = 0.002
+
+const ZERO_ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 })
+
 export abstract class KccWalker {
   readonly mover: CharacterMover
   /** Capsule centre, in the walker's frame, metres. */
@@ -77,6 +90,15 @@ export abstract class KccWalker {
   stopOnRelease = false
   /** Velocity ⟂ up, m/s. */
   readonly velocity = new Vector3()
+  /** Settle the controller's skin on grounded steps (`SKIN_SETTLE_M`). Off = the H4.1 known positive (the pops). */
+  settleSkin = true
+  /** Steps on which the skin settle moved him, and its largest move, m (tests, HUD). */
+  skinSettles = 0
+  /** The skin settle held him this step: next step adds no gravity (the ground carries him). */
+  protected onSkin = false
+  /** The ground's normal under him at the last settle. */
+  private readonly skinNormal = new Vector3(0, 1, 0)
+  skinSettleMaxM = 0
   /** Distance actually moved ⟂ up, metres. */
   distanceWalked = 0
   /** Steps whose feet ended more than `fallThroughTolerance` below the ground. */
@@ -85,6 +107,12 @@ export abstract class KccWalker {
   /** Worst feet depth below the ground seen, metres (positive = below). */
   worstBelow = -Infinity
 
+  /**
+   * The physics world's origin in this walker's frame (PLAN S4 H4.1 floating origin): Rapier sees `position − origin`.
+   * Zero by default (the station); `SphereWalker` shares `SurfacePhysics.origin` by reference, so a rebase is seen at once.
+   */
+  protected readonly origin: { readonly x: number; readonly y: number; readonly z: number } = ZERO_ORIGIN
+  private readonly physPos = new Vector3()
   private desired = new Vector3()
   private target = new Vector3()
   private uphill = new Vector3()
@@ -111,6 +139,34 @@ export abstract class KccWalker {
   /** Feet depth below the ground they should stand on, metres (positive = below). */
   abstract depthBelowGround(): number
 
+  /**
+   * Grounded on walkable ground straight below: put the capsule exactly `offset` off it, along up. For a plane with
+   * normal n under him the ray from his centre meets it at half-height + (radius + offset) / (n·up), slopes included.
+   */
+  private settleOnSkin(): boolean {
+    const p = this.profile
+    const offset = p.offset ?? 0.01
+    this.upAt(this.position, this.up)
+    const reach = this.footOffset + offset + SKIN_SETTLE_M * 2
+    const toi = this.mover.groundHit(this.physPosition(), this.up, reach, this.groundN)
+    if (toi === null) return false
+    const c = this.groundN.dot(this.up)
+    if (c < Math.cos(((p.slopeClimbDeg ?? 45) * Math.PI) / 180)) return false
+    const correction = toi - (p.capsuleHalfHeight + (p.capsuleRadius + offset + SKIN_CLEAR_M) / c) // > 0: too high
+    if (Math.abs(correction) > SKIN_SETTLE_M) return false
+    this.position.addScaledVector(this.up, -correction)
+    this.skinNormal.copy(this.groundN)
+    this.skinSettles++
+    this.skinSettleMaxM = Math.max(this.skinSettleMaxM, Math.abs(correction))
+    return true
+  }
+
+  /** The capsule centre as the physics world holds it (`position − origin`). */
+  protected physPosition(): Vector3 {
+    const o = this.origin
+    return this.physPos.set(this.position.x - o.x, this.position.y - o.y, this.position.z - o.z)
+  }
+
   /** Capsule centre to feet, metres. */
   get footOffset(): number {
     return this.profile.capsuleHalfHeight + this.profile.capsuleRadius
@@ -128,7 +184,10 @@ export abstract class KccWalker {
     this.mover.setUp(this.up, this.orientation)
 
     if (input.jump && this.grounded) this.fallSpeed = -this.jumpSpeed
-    this.fallSpeed += this.gravityAt(this.position) * dt
+    // Held on the skin last step (and not jumping): the ground carries him, so no gravity goes into the controller,
+    // which would otherwise meet the ground every step and nudge him (H4.1). The first step the settle fails, it resumes.
+    if (this.onSkin && this.fallSpeed >= 0) this.fallSpeed = 0
+    else this.fallSpeed += this.gravityAt(this.position) * dt
 
     const speed = this.walkSpeed * (input.boost ?? 1)
     const right = this.tmp.crossVectors(this.heading, this.up).normalize()
@@ -145,12 +204,23 @@ export abstract class KccWalker {
     this.velocity.add(this.steer)
 
     this.desired.copy(this.velocity).multiplyScalar(dt).addScaledVector(this.up, -this.fallSpeed * dt)
+    // On the skin: lay the move along the ground he stands on (its normal from last step's settle), so the controller
+    // slides parallel to it and never meets it; a level move into a slope made it collide and nudge him every step.
+    if (this.onSkin && this.fallSpeed >= 0) this.desired.addScaledVector(this.skinNormal, -this.desired.dot(this.skinNormal))
 
-    const res = this.mover.move(this.position, this.desired)
+    const res = this.mover.move(this.physPosition(), this.desired)
     this.limitSlope(res.applied, res.normals)
     this.position.add(res.applied)
     this.grounded = res.grounded
     if (this.grounded && this.fallSpeed > 0) this.fallSpeed = 0
+    // Held on the skin he no longer touches the ground, so the controller stops calling him grounded: while he was
+    // held, the settle's own ray (walkable ground within SKIN_SETTLE_M) is what grounds him.
+    // A steep contact (a riser, a wall, a lip) hands the next step back to the controller with gravity, which its
+    // autostep and snap need (the station's stairs: with no fall in the move, it never stepped up a riser).
+    const cosWalk = Math.cos(((this.profile.slopeClimbDeg ?? 45) * Math.PI) / 180)
+    const steepContact = res.normals.some((n) => n.dot(this.up) < cosWalk)
+    this.onSkin = this.settleSkin && !steepContact && (this.grounded || this.onSkin) && this.fallSpeed >= 0 && this.settleOnSkin()
+    if (this.onSkin) this.grounded = true
 
     const along = res.applied.dot(this.up)
     this.distanceWalked += Math.sqrt(Math.max(0, res.applied.lengthSq() - along * along))
@@ -185,7 +255,7 @@ export abstract class KccWalker {
       return
     }
     // the tread must be at his feet: reaching a step's depth below would also find the floor at the foot of a slope
-    const ground = this.mover.groundNormal(this.position, this.up, this.footOffset + TREAD_REACH, this.groundN)
+    const ground = this.mover.groundNormal(this.physPosition(), this.up, this.footOffset + TREAD_REACH, this.groundN)
     if (ground && ground.dot(this.up) >= cosMax) this.steepRise = 0
     const rise0 = Math.max(0, applied.dot(this.up))
     if (this.steepRise + rise0 <= (this.profile.maxStepUp ?? 0)) {

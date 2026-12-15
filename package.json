@@ -9,7 +9,8 @@
     "build:electron": "vue-tsc -b && vite build --mode electron",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
-    "test": "vitest"
+    "test": "vitest",
+    "test:full": "vitest run --maxWorkers=8 --minWorkers=1 --reporter=default --reporter=json --outputFile.json=node_modules/.cache/vitest-report.json && node scripts/suiteCoverage.mjs node_modules/.cache/vitest-report.json"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.14.0",

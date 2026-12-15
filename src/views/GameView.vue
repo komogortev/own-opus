@@ -11,6 +11,9 @@ import { useShellContext } from '@/composables/useShellContext'
 import { useShellStore } from '@/stores/shell'
 import { useSceneStore } from '@/stores/scenes'
 import { routeEscape } from '@/input/escape'
+import { keyBindings, keyLabel, layoutKey } from '@/input/keyBindings'
+import { routePauseKey } from '@/input/pauseKey'
+import { pausedTag, worldPause } from '@/universe/pause'
 import { enqueueLifecycle } from '@/components/modules/lifecycleQueue'
 import { closeWorldSession, openWorldSession } from '@/world/session'
 import { episodeStatus, type DirectorView } from '@/game/episodeStatus'
@@ -41,14 +44,15 @@ scenes.ensure()
 refreshStatusTitle()
 watch(
   () => scenes.module,
-  (m) => shell.setActiveModule(m?.id ?? null),
+  (m) => (shell.setActiveModule(m?.id ?? null), worldPause.set(false)), // pause world: a scene comes in running
   { immediate: true },
 )
 
 // Escape is fixed (keyBindings.ts): the menu when open, else whatever in the scene holds it (open keyboard / dialog),
 // else it opens the menu. Capture phase + stop, so a scene listener never sees the same press a second time.
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || e.repeat) return
+  if (e.key !== 'Escape') return onPauseKey(e)
+  if (e.repeat) return
   if (controls.open.value) {
     closeControls()
     e.stopImmediatePropagation()
@@ -60,6 +64,21 @@ function onKey(e: KeyboardEvent): void {
   e.stopImmediatePropagation()
   e.preventDefault()
 }
+// Pause world (owner 2026-12-14): P toggles it anywhere the world runs; while paused only looking reaches the scene
+// (`input/pauseKey.ts`). One switch for the session, off whenever the game view comes or goes.
+const paused = ref(false)
+worldPause.set(false)
+const offPause = worldPause.subscribe((p) => (paused.value = p))
+function onPauseKey(e: KeyboardEvent): void {
+  const t = e.target
+  const inField = t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]')
+  const modifier = e.ctrlKey || e.altKey || e.metaKey
+  const route = routePauseKey(layoutKey(e), { paused: worldPause.paused, overlayOpen: scenes.menuOpen || controls.open.value, inField, repeat: e.repeat, modifier })
+  if (route === 'pass') return
+  if (route === 'toggle') worldPause.toggle()
+  e.stopImmediatePropagation()
+  e.preventDefault()
+}
 onMounted(() => {
   window.addEventListener('keydown', onKey, true)
   statusTimer = window.setInterval(refreshStatusTitle, 200)
@@ -67,6 +86,8 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey, true)
   window.clearInterval(statusTimer)
+  offPause()
+  worldPause.set(false)
   scenes.toggleMenu(false)
   scenes.release()
   void enqueueLifecycle(async () => closeWorldSession(world))
@@ -90,6 +111,14 @@ onUnmounted(() => {
     >
       ☰ Menu <span class="text-zinc-400">· {{ statusTitle }}</span>
     </button>
+
+    <div
+      v-if="paused"
+      class="absolute top-4 left-1/2 -translate-x-1/2 z-10 px-3 py-1 bg-black/60 text-white text-xs font-medium rounded-md backdrop-blur-sm border border-white/10 pointer-events-none select-none"
+      data-testid="paused-tag"
+    >
+      {{ pausedTag(keyLabel(keyBindings.get('pause'))) }}
+    </div>
 
     <WatchOverlay v-if="watching" />
     <GlobalMenu v-if="scenes.menuOpen" />

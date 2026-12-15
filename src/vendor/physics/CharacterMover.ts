@@ -138,10 +138,20 @@ export class CharacterMover {
    * capsule itself is excluded. The walker's slope limit reads it to tell a stair tread from a slope.
    */
   groundNormal(pos: THREE.Vector3, up: THREE.Vector3, max: number, out: THREE.Vector3): THREE.Vector3 | null {
+    return this.groundHit(pos, up, max, out) === null ? null : out
+  }
+
+  /**
+   * [universe-spike change, 2026-12-12, PLAN S4 H4.1] As {@link groundNormal}, and the distance from `pos` along −`up`
+   * to that surface (the ray's time of impact, metres); null when nothing is in reach.
+   */
+  groundHit(pos: THREE.Vector3, up: THREE.Vector3, max: number, normalOut: THREE.Vector3): number | null {
     this._ray.origin = { x: pos.x, y: pos.y, z: pos.z }
     this._ray.dir = { x: -up.x, y: -up.y, z: -up.z }
     const hit = this._world.castRayAndGetNormal(this._ray, max, true, undefined, this.holdsKeys ? KEYHOLDER_QUERY_GROUPS : WORLD_QUERY_GROUPS, this._collider)
-    return hit ? out.set(hit.normal.x, hit.normal.y, hit.normal.z) : null
+    if (!hit) return null
+    normalOut.set(hit.normal.x, hit.normal.y, hit.normal.z)
+    return hit.timeOfImpact
   }
 
   /** Release the controller + capsule collider. Call before disposing the host PhysicsWorld. Idempotent. */

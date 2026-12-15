@@ -5,7 +5,7 @@
  * 1 real second = 1 station minute `[proposal]`; meditation skips an hour, sleep skips to the next morning.
  * Guard shifts and staff hours read it.
  */
-import { STATION_MIN_PER_UNIVERSE_S, UniverseTime } from '@/universe/time'
+import { UniverseTime } from '@/universe/time'
 
 export const MORNING_H = 7
 export const MEDITATE_MIN = 60
@@ -20,7 +20,7 @@ export class StationClock {
 
   /** Minutes since day 1, 00:00. */
   get minutes(): number {
-    return this.startMin + this.time.t * STATION_MIN_PER_UNIVERSE_S
+    return this.startMin + this.time.t * this.time.stationMinPerS
   }
 
   get day(): number {
@@ -39,7 +39,7 @@ export class StationClock {
 
   /** Meditation: time passes at once, for the whole universe. */
   skip(min = MEDITATE_MIN): void {
-    this.time.skip(min / STATION_MIN_PER_UNIVERSE_S)
+    this.time.skip(min / this.time.stationMinPerS)
   }
 
   /** Sleep: the next day's morning. */

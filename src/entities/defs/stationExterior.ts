@@ -264,6 +264,14 @@ export function coreGlazing(): EntityDef {
   return { def: 'ext.core.glazing', parts, ...DEF }
 }
 
+/** The ring modules' band glass, both long faces: the core panes' look (owner 2026-12-08, one window style). */
+export function ringGlazing(): EntityDef {
+  const [w, h, d] = EXTERIOR.ring.module
+  const [w0, w1] = RING_WINDOW.map((v) => v - (RING.y - h / 2))
+  const pane = (side: string, z: number, f: number): Part => box(`pane${side}`, [0, w0, z + f * 0.4], [w - 8, w1 - w0, 0.1], 'tmpl.glass', { shader: 'glass', opacity: 0.55 })
+  return { def: 'ext.ring.glazing', parts: [pane('Out', -d / 2, -1), pane('In', d / 2, 1)], ...DEF }
+}
+
 // ─── The technical ring ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -285,7 +293,20 @@ export function ringSegment(): EntityDef {
     // base is its `at`, so the slot stands from the band's foot
     const [w0, w1] = RING_WINDOW.map((v) => v - (RING.y - h / 2))
     parts.push(box(`slot${side}`, [0, w0, z + f * 0.15], [w - 8, w1 - w0, 0.4], 'tmpl.recess'))
-    for (let n = 0; n < 8; n++) parts.push(box(`dash${side}${n}`, [(n - 3.5) * ((w - 10) / 8), w0 + 0.2, z + f * 0.4], [3.2, w1 - w0 - 0.4, 0.3], 'tmpl.glow.cyan', glow))
+    // one window style (owner 2026-12-08: "the windows need to carry one style, use stations for now"; his pick, the
+    // central body's glazed band): the core strip's parts on the band. Its glass is `ringGlazing` (the glazing set);
+    // dark reveals above and below, mullions on the quilt's seams, a cyan dash line under it; nothing lit in the band
+    const len = w - 8
+    parts.push(box(`revealLo${side}`, [0, w0 - 0.35, z + f * 0.35], [len, 0.35, 0.3], 'tmpl.recess'))
+    parts.push(box(`revealHi${side}`, [0, w1, z + f * 0.35], [len, 0.35, 0.3], 'tmpl.recess'))
+    for (let n = 1; n < 8; n++) {
+      const x = -w / 2 + (n * w) / 8
+      if (Math.abs(x) < len / 2) parts.push(box(`mullion${side}${n}`, [x, w0, z + f * 0.5], [0.25, w1 - w0, 0.3], 'tmpl.recess'))
+    }
+    for (let n = 0; n < STRIP_DASHES; n++) {
+      const u = ((n + 0.5) / STRIP_DASHES - 0.5) * len * 0.86
+      parts.push(box(`stripDash${side}${n}`, [u, w0 - 1.05, z + f * 0.4], [(len * 0.86) / STRIP_DASHES - 1.6, 0.4, 0.2], 'tmpl.glow.cyan', glow))
+    }
     // trusses on the long edges, above and below the module, node to node
     parts.push(...warrenXY(`truss${side}Hi`, -L / 2, L / 2, h + 0.4, h + 4.4, z * 0.82, 10, 0.7))
     parts.push(...warrenXY(`truss${side}Lo`, -L / 2, L / 2, -4.4, -0.4, z * 0.82, 10, 0.7))
@@ -356,7 +377,8 @@ export function ringSolar(): EntityDef {
         const z = z0 - SOLAR.gap / 2 - pd / 2 - k * (pd + SOLAR.gap)
         const s = `${w}${side < 0 ? 'W' : 'E'}`
         parts.push(box(`panel${s}${k}Frame`, [x, y - 0.2, z], [pw, 0.4, pd], 'tmpl.recess'))
-        parts.push(box(`panel${s}${k}Cells`, [x, y + 0.2, z], [pw - 1.4, 0.25, pd - 1.4], 'tmpl.panelB'))
+        // owner 2026-12-08: "can we make solar panels at least black if not black reflective to sun?"
+        parts.push(box(`panel${s}${k}Cells`, [x, y + 0.2, z], [pw - 1.4, 0.25, pd - 1.4], 'tmpl.ext.solarCell', { shader: 'gloss' }))
         // Q123: the blanket's back, grey: under the space ramp the away side goes near-black and the dark frame alone
         // vanished against space (the wings showed as their masts only)
         parts.push(box(`panel${s}${k}Back`, [x, y - 0.35, z], [pw - 0.4, 0.15, pd - 0.4], 'tmpl.metal'))
@@ -434,6 +456,12 @@ export const ANTENNA_SEGMENTS = [2, 18] as const
 /** Collar states: 'ready' (green lamps, the arm's passage lit cyan) or 'locked' (red lamps, the arm dark). */
 export type CollarState = 'ready' | 'locked'
 
+/** The docking target cross's standoff from the collar face, m (owner 2026-12-08: "the post is shorter"; was 1.4). */
+export const TARGET_POST_M = 0.1
+
+/** How far the collar's status lamps stand off its face, m: just above the face ring's 0.08 m there, so a mated iris clears them. */
+export const LAMP_PROUD_M = 0.12
+
 /** A docking arm and its collar at x, from the hall's face out to `armZ[1]`: the spokes' tube (Q116). */
 function dockingArm(prefix: string, x: number, y: number, state: CollarState): Part[] {
   const [za, zb] = EXTERIOR.dock.armZ
@@ -449,7 +477,8 @@ function dockingArm(prefix: string, x: number, y: number, state: CollarState): P
   const lamp = state === 'ready' ? 'tmpl.glow.green' : 'tmpl.glow.red'
   for (let k = 0; k < 4; k++) {
     const a = (k + 0.5) * (Math.PI / 2)
-    parts.push(box(`${prefix}Lamp${k}`, [x + Math.cos(a) * C * 0.42, y + Math.sin(a) * C * 0.42 - 0.3, zb - 2.75], [0.6, 0.6, 0.3], lamp, glow))
+    // proud of the face by LAMP_PROUD_M (0.3 until 2026-12-08, when a mated iris needed the face clear)
+    parts.push(box(`${prefix}Lamp${k}`, [x + Math.cos(a) * C * 0.42, y + Math.sin(a) * C * 0.42 - 0.3, zb - 2.6 - LAMP_PROUD_M + 0.15], [0.6, 0.6, 0.3], lamp, glow))
   }
   if (state === 'ready') for (let k = 0; k < 5; k++) parts.push(box(`${prefix}Pass${k}`, [x, y + A / 2 - 0.05, za - 2 - k * 3.6], [0.5, 0.3, 2], 'tmpl.glow.cyan', glow))
   // Q119: handrails along the arm's shoulders; approach lamps along its flanks (the dock's axis, ours for readability);
@@ -459,11 +488,14 @@ function dockingArm(prefix: string, x: number, y: number, state: CollarState): P
   for (let k = 0; k < 6; k++) for (const sx of [-1, 1]) parts.push(box(`${prefix}Approach${sx < 0 ? 'W' : 'E'}${k}`, [x + sx * (A / 2 + 0.1), y - 0.3, za - 1.5 - k * 3], [0.3, 0.6, 0.6], 'tmpl.glow.cyan', glow))
   const tx = x + C / 2 + 2.2
   const tz = zb - 2.6
+  // The cross's post: 1.4 m until 2026-12-08, when a berthed yacht's flank needed the room (owner: "the post is
+  // shorter"; the Tern's iris meets the collar, its hull frames stand 0.95 m proud of the iris)
+  const post = TARGET_POST_M
   parts.push(
     box(`${prefix}TargetPlate`, [tx, y - 1.6, tz + 0.2], [3.2, 3.2, 0.3], 'tmpl.recess'),
-    cyl(`${prefix}TargetPost`, 6, [tx, y, tz], [0.35, 1.4, 0.35], 'tmpl.metal', { rot: OUT }),
-    box(`${prefix}TargetBarH`, [tx, y - 0.1, tz - 1.4], [2, 0.2, 0.2], 'tmpl.code.caution'),
-    box(`${prefix}TargetBarV`, [tx, y - 1, tz - 1.4], [0.2, 2, 0.2], 'tmpl.code.caution'),
+    cyl(`${prefix}TargetPost`, 6, [tx, y, tz], [0.35, post, 0.35], 'tmpl.metal', { rot: OUT }),
+    box(`${prefix}TargetBarH`, [tx, y - 0.1, tz - post], [2, 0.2, 0.2], 'tmpl.code.caution'),
+    box(`${prefix}TargetBarV`, [tx, y - 1, tz - post], [0.2, 2, 0.2], 'tmpl.code.caution'),
   )
   return parts
 }
@@ -561,7 +593,7 @@ export function dock(n: 1 | 2 | 3 | 4, state: CollarState = 'ready'): EntityDef 
 const DOCK_NUMBERS = [1, 2, 3, 4] as const
 
 export function exteriorDefs(): EntityDef[] {
-  return [coreTower(), coreSkin(), coreCap(), coreGlazing(), coreEquipment(), corePlating(), ringSegment(), ringSolar(), ringAntenna(), spoke(), spokeConduit(), ...DOCK_NUMBERS.map((n) => dock(n))]
+  return [coreTower(), coreSkin(), coreCap(), coreGlazing(), coreEquipment(), corePlating(), ringSegment(), ringGlazing(), ringSolar(), ringAntenna(), spoke(), spokeConduit(), ...DOCK_NUMBERS.map((n) => dock(n))]
 }
 
 /** A point at bearing θ (rad from +z toward +x), radius r, height y, and the yaw that turns local −z outward there. */
@@ -586,6 +618,7 @@ export function exteriorPlacements(set = 'exterior'): Placement[] {
     { id: 'ext-glazing', def: 'ext.core.glazing', set: `${set}:glazing`, at: [0, 0, 0] },
   ]
   for (let k = 0; k < segments; k++) out.push({ id: `ext-ring#${k}`, def: 'ext.ring.segment', set, ...onBearing((k * 2 * Math.PI) / segments, r, base) })
+  for (let k = 0; k < segments; k++) out.push({ id: `ext-ring-glazing#${k}`, def: 'ext.ring.glazing', set: `${set}:glazing`, ...onBearing((k * 2 * Math.PI) / segments, r, base) })
   for (const k of ANTENNA_SEGMENTS) out.push({ id: `ext-antenna#${k}`, def: 'ext.ring.antenna', set, ...onBearing((k * 2 * Math.PI) / segments, r, base) })
   for (const k of solarSegments()) out.push({ id: `ext-solar#${k}`, def: 'ext.ring.solar', set, ...onBearing((k * 2 * Math.PI) / segments, r, base) })
   EXTERIOR.spokes.forEach((theta, k) => out.push({ id: `ext-spoke#${k}`, def: 'ext.spoke', set, ...onBearing(theta, 0, y) }))

@@ -8,6 +8,7 @@
  *  - strings: a sawtooth through a low-pass, a slow attack, a little vibrato;
  *  - drum: a short sine whose pitch falls, with a burst of noise (the snares).
  */
+import { worldPause } from '@/universe/pause'
 import type { Note } from '@/narrative/store'
 import type { Voice } from './musicRoom'
 
@@ -20,6 +21,7 @@ export interface MusicAudio {
 
 export function createMusicAudio(): MusicAudio {
   const ctx = new AudioContext()
+  const unhold = worldPause.holdAudio(ctx) // pause world: the sound stands with the world
   void ctx.resume()
   const master = ctx.createGain()
   master.gain.value = 0.8
@@ -90,6 +92,7 @@ export function createMusicAudio(): MusicAudio {
       for (const n of notes) voices[voice](n, t0 + n.t)
     },
     dispose() {
+      unhold()
       void ctx.close()
     },
   }

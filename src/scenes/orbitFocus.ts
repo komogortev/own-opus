@@ -8,6 +8,7 @@
  * And the hull stop: the orbit camera may come no closer to its target than the hull's outside along the line of
  * sight, plus `HULL_GAP_M`, so it never passes through a wall (the windows are on the wall).
  */
+import type { Quaternion, Vector3 } from 'three'
 import { DECK_DRUMS } from '@/universe/stationShape'
 
 export const HULL_GAP_M = 3
@@ -31,4 +32,19 @@ export function minCameraDistance(hullHit: number | null, gap: number, floor: nu
 /** Clamps a wanted camera distance to the hull stop. */
 export function clampToHull(wanted: number, hullHit: number | null, gap: number, floor: number): number {
   return Math.max(wanted, minCameraDistance(hullHit, gap, floor))
+}
+
+/** What he drives now in interior metres (`StationLayer.focusPoint`) → the orbit view's target in the layer's units. */
+export function focusTarget(focusM: readonly [number, number, number], u: number, hullPosition: Vector3, hullQuaternion: Quaternion, out: Vector3): Vector3 {
+  const [x, y, z] = interiorToExterior(focusM)
+  return out.set(x, y, z).multiplyScalar(u).applyQuaternion(hullQuaternion).add(hullPosition)
+}
+
+/**
+ * The orbit view stays on what he drives (owner 2026-12-13: "lock tab/outside view to whatever is driven atm"): the
+ * target moves to `next`, the camera by the same step, so the drag's angle and the zoom hold.
+ */
+export function refocus(target: Vector3, cameraPosition: Vector3, next: Vector3): void {
+  cameraPosition.add(next).sub(target)
+  target.copy(next)
 }

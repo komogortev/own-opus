@@ -35,8 +35,9 @@ import type { TileBuildService } from '@/prefabs/planet/tiles/tileBuildService'
 import { SurfacePhysics, type SurfacePhysicsOptions } from './SurfacePhysics'
 import { SurfaceTerrain } from './SurfaceTerrain'
 import { SphereWalker, type WalkInput } from './SphereWalker'
+import { SurfacePawn, makePawnMount } from './SurfacePawn'
 import { SURFACE_SPEC } from './testPlanet'
-import { horizonDistance, planetParams, surfaceTree, type PlanetSpec } from '@/universe/scale'
+import { horizonDistance, surfaceParams, surfaceTree, type PlanetSpec } from '@/universe/scale'
 import { createToonGradient } from './tileMaterial'
 import type { UniverseTime } from '@/universe/time'
 
@@ -116,15 +117,32 @@ export class SurfaceLayer implements Layer {
   readonly physics: SurfacePhysics
   readonly walker: SphereWalker
   input: WalkInput = { forward: 0, right: 0, jump: false }
-  /** Camera orbit around the body: yaw offset is applied to the heading, pitch in radians. */
-  cameraPitch = 0.35
-  /** Chase distance behind the body, m (calibration: ≈ 4 m to the look-at point). */
-  cameraDistance: number = FEEL.footCameraDistance
+  /** His chase camera as a slot holder (PLAN S4 H4.5 / camera C5): the surface scene's, and the station's rig's when he steps out of the Tern. */
+  readonly pawn: SurfacePawn
+  /** Camera orbit around the body: yaw offset is applied to the heading, pitch in radians (the pawn's). */
+  get cameraPitch(): number {
+    return this.pawn.pitch
+  }
+  set cameraPitch(v: number) {
+    this.pawn.pitch = v
+  }
+  /** Chase distance behind the body, m (calibration: ≈ 4 m to the look-at point; the pawn's). */
+  get cameraDistance(): number {
+    return this.pawn.distance
+  }
+  set cameraDistance(v: number) {
+    this.pawn.distance = v
+  }
   simTime = 0
   /** Fixed steps the body was held waiting for full-detail ground under it (streaming lag). */
   heldSteps = 0
   /** Physics step time of the last tick, ms (walker + world). */
   stepMs = 0
+  /** Floating origin on (default). Off before the first tick pins Rapier's origin at the planet's centre (the H4.1 known positive); off later leaves it where it last moved. */
+  floatingOrigin = true
+  /** The walker's origin claim (PLAN shared-frame A1), made on the first step with the floating origin on. */
+  private releaseWalkerOrigin: (() => void) | undefined
+  private readonly walkerOrigin = () => this.walker.position
 
   private active = false
   /** His body (the scene's `body` option), if any. */
@@ -140,9 +158,7 @@ export class SurfaceLayer implements Layer {
   /** Unit direction to the star in the planet's frame, as last lit (tests, HUD). */
   readonly sunDirection = new Vector3(400, 600, 300).normalize()
   private readonly maxBalls: number
-  private readonly camPos = new Vector3()
-  private readonly camTarget = new Vector3()
-  private cameraSnap = true
+  private readonly mount = makePawnMount()
   private disposed = false
   private readonly terrainColliders: boolean
   /** The spec the planet was built from (undefined for a fixture). */
@@ -189,9 +205,10 @@ export class SurfaceLayer implements Layer {
     this.scene.add(this.terrain.group)
     this.walker = new SphereWalker(physics, desc)
     this.walker.stopOnRelease = true // his body reads only his input (owner 2026-12-05), as in the station (`CharacterPawn`)
+    this.pawn = new SurfacePawn(this.walker, desc, () => this.groundReady)
 
     this.scene.background = new Color(SKY)
-    if (opts.haze !== false) {
+    if (opts.haze !== false && !spec?.airless) {
       this.fog = new Fog(SKY, 1, 1000)
       this.scene.fog = this.fog
     }
@@ -212,7 +229,7 @@ export class SurfaceLayer implements Layer {
     if (fixture && (opts.seed === undefined || opts.tree === undefined)) throw new Error('a fixture needs seed, params and tree')
     const spec = fixture ? undefined : (opts.spec ?? SURFACE_SPEC)
     const seed = spec ? spec.seed : opts.seed!
-    const params = spec ? planetParams(spec, 1) : opts.params!
+    const params = spec ? surfaceParams(spec) : opts.params!
     const tree = spec ? (opts.tree ?? surfaceTree(spec)) : opts.tree!
     const desc = generatePlanet(seed, params)
     const physics = await SurfacePhysics.create(desc, opts.physics)
@@ -226,7 +243,7 @@ export class SurfaceLayer implements Layer {
     this.walker.placeAt(dir, { x: 1, y: 0, z: 0 })
     this.terrain.update(this.walker.position)
     this.active = true
-    this.cameraSnap = true
+    this.pawn.snapCamera()
     this.syncVisuals(0)
   }
 
@@ -242,6 +259,13 @@ export class SurfaceLayer implements Layer {
     if (!this.active || dt <= 0) return
     const t0 = performance.now()
     this.simTime = this.clock ? this.clock.t : this.simTime + dt
+    // Floating origin (PLAN S4 H4.1): keep Rapier's frame within `REBASE_M` of him, so its float32 holds him to µm, not
+    // to the planet-centred spacing (7.8 mm at pseudo-real Earth). Off = the known positive (the origin pinned at the centre).
+    // PLAN shared-frame A1: through the one owner, the walker's claim ranking last (him ashore and her hull rank above)
+    if (this.floatingOrigin) {
+      this.releaseWalkerOrigin ??= this.physics.claimOrigin('walker', this.walkerOrigin)
+      this.physics.settleOrigin()
+    } else if (this.releaseWalkerOrigin) (this.releaseWalkerOrigin(), (this.releaseWalkerOrigin = undefined))
     // Hold the body until full-detail ground exists under it, so it never lands on a coarse tile and
     // then gets embedded when the fine collider replaces it (S3c browser defect, 1,391 steps).
     if (this.groundReady) this.walker.step(dt, this.input)
@@ -256,6 +280,22 @@ export class SurfaceLayer implements Layer {
     if (!this.active) return
     this.terrain.update(this.walker.position)
     this.syncVisuals(dtFrame)
+  }
+
+  /**
+   * PLAN S4 H4.3: drawn from a vessel's eye, not his. The tiles stream around `focus` (planet-body metres, the vessel);
+   * the sun and the haze follow `this.camera`, which the caller has placed in the body frame. His body, the balls and
+   * the walker are left as they are (the walker does not step).
+   */
+  viewFrom(focus: { x: number; y: number; z: number }): void {
+    this.terrain.update(focus)
+    if (this.sunAt) {
+      this.sunAt(this.clock ? this.clock.t : this.simTime, this.sunDirection)
+      const up = this.camera.position.clone().normalize()
+      this.sun.intensity = SUN_INTENSITY * Math.min(1, Math.max(0, (this.sunDirection.dot(up) + 0.05) / 0.15))
+    }
+    this.sun.position.copy(this.sunDirection).multiplyScalar(SUN_DISTANCE)
+    this.updateHaze()
   }
 
   exit(): LayerState {
@@ -305,16 +345,21 @@ export class SurfaceLayer implements Layer {
     this.ballMeshes.delete(id)
   }
 
+  /** His body at the walker, with its pace (each frame; PLAN S4 H4.5: also from the station's near pass, stepped out). */
+  syncFigure(): void {
+    const w = this.walker
+    if (!this.figure) return
+    this.figure.group.position.copy(w.position)
+    this.figure.group.quaternion.copy(w.orientation)
+    // On a sphere the world x/z of the velocity is not his pace: hand the figure the tangential speed.
+    this.figureWalk.velocity.x = w.velocity.length()
+    this.figureWalk.distanceWalked = w.distanceWalked
+    this.figure.update(this.figureWalk)
+  }
+
   private syncVisuals(dtFrame: number): void {
     const w = this.walker
-    if (this.figure) {
-      this.figure.group.position.copy(w.position)
-      this.figure.group.quaternion.copy(w.orientation)
-      // On a sphere the world x/z of the velocity is not his pace: hand the figure the tangential speed.
-      this.figureWalk.velocity.x = w.velocity.length()
-      this.figureWalk.distanceWalked = w.distanceWalked
-      this.figure.update(this.figureWalk)
-    }
+    this.syncFigure()
     for (const [id, m] of this.ballMeshes) {
       const b = this.physics.ball(id)
       if (b) m.position.set(b.position[0], b.position[1], b.position[2])
@@ -327,28 +372,11 @@ export class SurfaceLayer implements Layer {
     }
     this.sun.position.copy(this.sunDirection).multiplyScalar(SUN_DISTANCE)
 
-    // Chase camera in the body frame.
-    const back = new Vector3().copy(w.heading).negate()
-    const desired = new Vector3()
-      .copy(w.position)
-      .addScaledVector(back, Math.cos(this.cameraPitch) * this.cameraDistance)
-      .addScaledVector(w.up, Math.sin(this.cameraPitch) * this.cameraDistance + 1.2)
-    const target = new Vector3().copy(w.position).addScaledVector(w.up, 0.8)
-    const k = this.cameraSnap ? 1 : 1 - Math.exp(-dtFrame * 10)
-    this.cameraSnap = false
-    this.camPos.lerp(desired, k)
-    this.camTarget.lerp(target, k)
-    if (k === 1) {
-      this.camPos.copy(desired)
-      this.camTarget.copy(target)
-    }
-    // Keep the camera above the ground it looks over.
-    const camDir = this.camPos.clone().normalize()
-    const floor = this.desc.surfaceRadiusAt(camDir) + 0.6
-    if (this.camPos.length() < floor) this.camPos.copy(camDir.multiplyScalar(floor))
-    this.camera.position.copy(this.camPos)
-    this.camera.up.copy(w.up)
-    this.camera.lookAt(this.camTarget)
+    // Chase camera in the body frame (the pawn's mount).
+    const m = this.pawn.cameraMount(this.mount, dtFrame)
+    this.camera.position.copy(m.position)
+    this.camera.up.copy(m.up)
+    this.camera.lookAt(m.target)
     this.updateHaze()
   }
 

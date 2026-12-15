@@ -50,6 +50,10 @@ export interface SectorBox {
   gate?: string
   /** Rotation about the box's Y axis, radians (pavilion walls; never together with `rotX`). */
   rotY?: number
+  /** A full rotation (x, y, z, w), for boxes off the station's axes (the heeled Tern's walk colliders); wins over rotX/rotY. */
+  quat?: [number, number, number, number]
+  /** Collides, never drawn: something else draws what stands there (the collar hatches' threshold, `collarHatch.ts`). */
+  hidden?: boolean
   /** The pavilion whose wall this is (drawn by `pavilionMesh.ts`, not instanced). */
   pavilion?: string
   /** A locked door's fixed leaf (office 3): solid and on the nav grid; drawn by the sliding doors (`DoorView`), not instanced. */
@@ -58,6 +62,7 @@ export interface SectorBox {
 
 /** The box's rotation as a quaternion (x, y, z, w): about X (`rotX`, ramps) or about Y (`rotY`, pavilion walls). */
 export function boxQuat(b: SectorBox): { x: number; y: number; z: number; w: number } {
+  if (b.quat) return { x: b.quat[0], y: b.quat[1], z: b.quat[2], w: b.quat[3] }
   if (b.rotX) return { x: Math.sin(b.rotX / 2), y: 0, z: 0, w: Math.cos(b.rotX / 2) }
   if (b.rotY) return { x: 0, y: Math.sin(b.rotY / 2), z: 0, w: Math.cos(b.rotY / 2) }
   return { x: 0, y: 0, z: 0, w: 1 }
@@ -157,6 +162,11 @@ export const CROSS_DOOR_GAP = { x: 0, width: 3.2 } as const
 
 /** Lift door width on the shaft's north face, m (both decks). */
 export const LIFT_DOOR = 3.2
+/**
+ * Decks where the shaft also opens south, the same width (owner 2026-12-08: "make elevator both sides doors on
+ * underdock floor"): on deck 0 the south door faces the spawn room's south strip and the dock door in its wall.
+ */
+export const LIFT_REAR_DECKS: readonly number[] = [0]
 
 /**
  * The apothem of deck `d`'s round hull, m (`universe/stationShape.ts`; −1 on deck 0, which has no hull: the spawn room is
@@ -315,13 +325,14 @@ function room(r: Rect, d: number, doors: { n?: [number, number][]; s?: [number, 
 }
 
 /**
- * The lift shaft (decks 0–1): walls with a door gap on the north face (`LIFT_DOOR`); the car, its
+ * The lift shaft (decks 0–1): walls with a door gap on the north face (`LIFT_DOOR`), and on the south face too on
+ * `LIFT_REAR_DECKS` (deck 0, owner 2026-12-08); the car, its
  * doors and the ride are `Lift.ts` (slice 2, 2026-12-02), drawn by the crowd view. The red placeholder panel that
  * stood in front of the door before the lift had doors is gone (playtest 2026-12-04 C7).
  */
 function liftShaft(d: number, out: SectorBox[]): void {
   const l = SECTOR.lift
-  room(l, d, { n: [[0, LIFT_DOOR]] }, out)
+  room(l, d, { n: [[0, LIFT_DOOR]], ...(LIFT_REAR_DECKS.includes(d) ? { s: [[0, LIFT_DOOR]] as [number, number][] } : {}) }, out)
 }
 
 /** How each glass class collides and reads to sight: see-through glass, frosted glass, or opaque. */
@@ -539,8 +550,17 @@ export function buildSectorBoxes(rows: readonly PavilionRow[] = N, opts: { noDoo
 export const PAVILION_WALLS: readonly PavilionWall[] = []
 export const SECTOR_BOXES: readonly SectorBox[] = buildSectorBoxes(N, { walls: PAVILION_WALLS as PavilionWall[] })
 
-/** Where a fresh body stands: deck 1, the hall, facing the atrium (−Z). */
-export const SECTOR_SPAWN = { feet: [0, deckFloorY(1), 30] as [number, number, number], heading: [0, 0, -1] as [number, number, number] }
+/**
+ * Where a fresh body stands (owner 2026-12-08: "the default character spawn position is in the lobby by the lift in
+ * waiting area"; until then the deck 1 hall at (0, 30)): deck 1, the open middle of the seating by the reception's
+ * lift (pavilion `seat`, its sofas ~3 m round), facing the lift.
+ */
+export const SECTOR_SPAWN = (() => {
+  const feet: [number, number, number] = [-14, deckFloorY(1), -57.5]
+  const [dx, dz] = [0 - feet[0], (SECTOR.lift.z0 + SECTOR.lift.z1) / 2 - feet[2]]
+  const n = Math.hypot(dx, dz)
+  return { feet, heading: [dx / n, 0, dz / n] as [number, number, number] }
+})()
 
 export interface Waypoint {
   /** Feet position to reach: x, floor y, z. */

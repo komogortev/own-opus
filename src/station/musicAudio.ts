@@ -11,6 +11,7 @@
  * A scheduler looks 0.3 s ahead every 100 ms and makes nodes only for layers that are audible.
  * Levels `[proposal]`: the owner's ear decides.
  */
+import { worldPause } from '@/universe/pause'
 import { MUSIC_BOX, MUSIC_LAYERS, SALON, SPACE_ARP, SPACE_PAD, notesBetween, type MusicAudio, type MusicLayer, type Part } from './music'
 
 const midiHz = (p: number) => 440 * 2 ** ((p - 69) / 12)
@@ -22,6 +23,7 @@ const TICK_MS = 100
 
 export function createMusicAudio(): MusicAudio {
   const ctx = new AudioContext()
+  const unhold = worldPause.holdAudio(ctx) // pause world: the sound stands with the world
   // A page that started without a gesture holds the context suspended: the first key or click lets it run.
   const resume = () => void ctx.resume()
   resume()
@@ -201,6 +203,7 @@ export function createMusicAudio(): MusicAudio {
       removeEventListener('pointerdown', resume)
       removeEventListener('keydown', resume)
       for (const d of disposers) d()
+      unhold()
       void ctx.close()
     },
   }

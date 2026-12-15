@@ -67,6 +67,26 @@ export function steerVelocity(vel: Vector3, target: Vector3, accel: number, dt: 
   return vel.add(_dv)
 }
 
+const _dr = new Vector3()
+
+/**
+ * As `steerVelocity`, but the change along `axis` (a unit vector) is served first and the rest gets what is left of
+ * `accel · dt` (H4.4: her braking toward the ground must not be spent on a sideways error, live check 2026-12-12: at the
+ * station-to-ground handover 685 m/s sideways took the budget and she touched down at 22.6 m/s). Returns `vel`.
+ */
+export function steerVelocityAxisFirst(vel: Vector3, target: Vector3, accel: number, dt: number, axis: Vector3): Vector3 {
+  _dv.subVectors(target, vel)
+  const max = accel * dt
+  const along = _dv.dot(axis)
+  const a = Math.max(-max, Math.min(max, along))
+  _dr.copy(axis).multiplyScalar(along)
+  _dv.sub(_dr) // the rest, across the axis
+  const left = Math.sqrt(Math.max(0, max * max - a * a))
+  const len = _dv.length()
+  if (len > left) _dv.multiplyScalar(left / len)
+  return vel.add(_dv).addScaledVector(axis, a)
+}
+
 export interface OrbitAssistParams {
   /** Time constant of the velocity relaxation toward the circular target, s. */
   tau: number

@@ -12,19 +12,21 @@ import { ManualTileBuildService } from '@/prefabs/planet/tiles/tileBuildService'
 import { SurfaceLayer } from '@/layers/surface/SurfaceLayer'
 import { WALK_ROUND_PLANET, WALK_ROUND_SEED, WALK_ROUND_TREE } from '@/layers/surface/testPlanet'
 import { SystemLayer } from '@/layers/system/SystemLayer'
-import { TOY } from '@/universe/profiles'
+import { activeProfile } from '@/universe/activeProfile'
 import { UniverseTime } from '@/universe/time'
 import { WorldRuntime } from './WorldRuntime'
 import { fakeBuilders } from './world.testkit'
 import { SURFACE_PART, surfacePart } from './surfacePart'
 
-const PLANET = TOY.planets[0]!
+/** The profile the world plays (Toy T2 by default since 2026-12-07: D 5, a 365-day year). */
+const PROFILE = activeProfile()
+const PLANET = PROFILE.planets[0]!
 const QUARTER = PLANET.rotationPeriodS! / 4
 const at = { simTime: 0, camera: { position: [0.3, 0.9, 0.2] as [number, number, number], quaternion: [0, 0, 0, 1] as [number, number, number, number] } }
 
 /** Where the system layer draws the star, seen from the planet's turning ground: −P carried back through the planet's turn. */
 function drawnStarDirection(t: number): Vector3 {
-  const sys = new SystemLayer({ star: TOY.star, planets: TOY.planets, evict: false })
+  const sys = new SystemLayer({ star: PROFILE.star, planets: PROFILE.planets, evict: false })
   sys.enter({ simTime: t, camera: at.camera })
   const planet = sys.scene.getObjectByName(PLANET.id)!
   const dir = planet.position.clone().negate().normalize().applyQuaternion(planet.quaternion.clone().invert())
@@ -79,8 +81,8 @@ describe('the surface sun follows the star on the world clock (UNIVERSE-RUNTIME 
         expect(layer.simTime).toBe(t)
         expect(sun.angleTo(drawnStarDirection(t)), `t=${t}`).toBeLessThan(1e-4)
       }
-      // A quarter of a spin later the sun has swung most of a quarter turn (measured 1.17 rad: the prograde orbit and the
-      // orbit tilt take some off).
+      // A quarter of a spin later the sun has swung about a quarter turn (T2: the 365-day year takes 1/365 of it off; the
+      // old toy's 90 s year left 1.17 rad).
       expect(sunAt(layer, world.clock, 0).angleTo(sunAt(layer, world.clock, QUARTER))).toBeGreaterThan(1)
       layer.exit()
     })

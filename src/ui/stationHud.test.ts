@@ -8,7 +8,7 @@ import type { StationLayer } from '@/station/StationLayer'
 import { SpeedMeter, cassetteLine, directorLine, helpLine, hudLines, mountStationHud, pointerLine, storyLine, timeLine, type DirectorView, type HudSources } from './stationHud'
 
 const BASELINE_HELP =
-  'WASD walk/strafe · ←/→ turn · ↑/↓ tilt · Shift run · Space jump · T tour · C ceiling · 0–3 deck · N episode · F crowd speed · V visitors · K melody keyboard · M meditate · P/R cassette · Esc menu · Settings → Controls rebinds'
+  'WASD walk/strafe · ←/→ turn · ↑/↓ tilt · Shift run · Space jump · T tour · C ceiling · 0–3 deck · N episode · V visitors · K melody keyboard · M meditate · F/R cassette · P pause · Esc menu · Settings → Controls rebinds'
 
 const current = (o: Record<string, unknown>) => ({ index: 0, episode: 'Opening', volume: 'room-ne-a', headcount: 3, clock: 0, duration: Infinity, audience: undefined, ...o })
 const director = (o: Record<string, unknown>) => ({ done: false, t: 0, skipped: [], between: null, current: current({}), ...o }) as unknown as DirectorView['director']
@@ -21,13 +21,13 @@ describe('station HUD lines (M4.2)', () => {
   it('episode line: not started, Opening (baseline), done, break, Zoo, other', () => {
     expect(directorLine({ started: false, sequenceLength: 4, director: director({}) })).toBe('episodes: not started (N starts the slice sequence)')
     expect(directorLine({ started: true, sequenceLength: 4, director: director({}), opening: { counts: { yes: 0, no: 0, interactions: 0 }, goal: 3 } })).toBe(
-      'episode 1/4 Opening in room-ne-a  lab interview: yes 0/3  no 0  interactions 0 (E at the marked personnel)  roster 3',
+      'episode 1/4 Opening in room-ne-a  lab interview: yes 0/3  no 0  interactions 0 (F at the marked personnel)  roster 3',
     )
     expect(directorLine({ started: true, sequenceLength: 4, director: director({ done: true, t: 812.4, skipped: [{ message: 'a' }, { message: 'b' }] }) })).toBe(
       'episodes: sequence done at 812 s  skipped: a | b',
     )
     expect(directorLine({ started: true, sequenceLength: 4, director: director({ between: { after: 'Zoo' } }) })).toBe(
-      'FREE ROAM after Zoo: every gate open · E at the bed in your quarters to sleep (N skips)',
+      'FREE ROAM after Zoo: every gate open · F at the bed in your quarters to sleep (N skips)',
     )
     const zoo = { visitorsIn: 5, arrived: 12, arriving: false, wallsSinking: true, dropped: 3, found: 'hat', walkedOut: 1 }
     expect(directorLine({ started: true, sequenceLength: 4, director: director({ current: current({ index: 1, episode: 'Zoo' }) }), zoo: () => zoo })).toBe(
@@ -59,6 +59,8 @@ describe('station HUD lines (M4.2)', () => {
     expect(pointerLine({ locked: false, refused: false, hoverLook: true })).toBe('click to capture the mouse (move to look) · or drag · or arrow keys')
     expect(pointerLine({ locked: true, refused: true, hoverLook: true })).toBe('mouse captured: move to look · Esc releases')
     expect(pointerLine({ locked: false, refused: true, hoverLook: false })).toBe('mouse capture refused by this browser (the app pane does): hover look off (L) · drag · arrow keys')
+    expect(pointerLine({ locked: false, refused: true, hoverLook: true, paused: true })).toBe('mouse capture refused by this browser (the app pane does): click to steer (hover look waits after Tab) · drag · arrow keys') // review: on foot the pause said nothing
+    expect(pointerLine({ locked: false, refused: true, hoverLook: true, paused: false })).toContain('hover look ON (L)')
   })
 
   it('16 lines in order, the 12th blank; the layer lines read the layer', () => {
@@ -95,7 +97,7 @@ describe('station HUD lines (M4.2)', () => {
     expect(lines[1]).toBe('deck 2  feet (31.7, 12.02, 35.7) m  speed 0.0 m/s  grounded  g 9.81 m/s² along −Y')
     expect(lines[2]).toBe('walked 0 m  fell-through 0  camera clear 3.8 m  slot: character')
     expect(lines[3]).toBe('colliders 1676 static + 44 venue  boxes drawn 618')
-    expect(lines[4]).toBe("NPCs 7 ×4 (F: real time)  crowd step 0.20 ms  lift open deck 1 (6.0 m)  trips 1")
+    expect(lines[4]).toBe("NPCs 7 ×4 (menu: Time & scale)  crowd step 0.20 ms  lift open deck 1 (6.0 m)  trips 1")
     expect(lines[9]).toBe('gates closed: main-gate (set lab-only)  dressings: room-ne-a=lab atrium-hall=—')
     expect(lines[10]).toBe('last event: —')
     expect(lines[12]).toBe('CPU/frame avg 6.50 ms (step 4.74 · render 1.76)  max 87.5 ms')

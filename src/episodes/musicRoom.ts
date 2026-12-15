@@ -17,6 +17,7 @@
  * registry does not know are skipped by every reader (`narrative/motifs.ts`), so these change no verdict until the
  * owner's motif list names them `[proposal]`.
  */
+import { worldNowS } from '@/universe/pause'
 import type { PromptPoint } from './dayCycle'
 import { appendLog, type NarrativeState, type Note } from '@/narrative/store'
 import { logBranch } from '@/narrative/branchLog'
@@ -139,7 +140,7 @@ export interface MusicRoomOptions {
   state: () => NarrativeState | undefined
   /** Sound a tune (`musicRoomAudio.ts`). */
   play: (voice: Voice, notes: readonly Note[]) => void
-  /** Clock, s. Default `performance.now() / 1000`. */
+  /** Clock, s. Default the world clock (`worldNowS`, pause world). */
   now?: () => number
   /** One line for the story log / a toast. */
   say?: (text: string) => void
@@ -155,7 +156,7 @@ export class MusicRoom {
   constructor(private readonly o: MusicRoomOptions) {}
 
   private now(): number {
-    return this.o.now ? this.o.now() : performance.now() / 1000
+    return this.o.now ? this.o.now() : worldNowS() // the world clock: the record window waits out a pause
   }
 
   /** The instrument in reach as a prompt point (`interact.ts` picks it against people and other points). */

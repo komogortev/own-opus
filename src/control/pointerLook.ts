@@ -37,6 +37,11 @@ export class PointerLook {
   lockRefused = false
   /** Hover look on/off where the lock is refused (L). */
   hoverLook = true
+  /**
+   * Back from the orbit view where the lock is refused, hover look waits for a click on the view (owner 2026-12-13:
+   * "Click to steer", after "New line after Tab": the hand moving the mouse on the way back turned her).
+   */
+  hoverPaused = false
   private readonly offs: (() => void)[] = []
 
   constructor(private readonly o: PointerLookOptions) {
@@ -68,11 +73,8 @@ export class PointerLook {
         syncFocus(e)
         return
       }
-      if (!this.locked() && !o.dialogOpen()) {
-        // requestPointerLock returns a promise in current browsers; a refusal (e.g. right after Esc) is harmless.
-        const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined
-        r?.catch?.(() => {})
-      }
+      this.hoverPaused = false // the click: the mouse steers again
+      this.capture()
       dragging = true
       lastX = e.clientX
       lastY = e.clientY
@@ -88,7 +90,7 @@ export class PointerLook {
       if (!dragging) {
         // Hover look: where the browser refuses the lock (the app pane), plain movement over the
         // view turns it once the first click was refused. The cursor still stops at the edge.
-        if (this.lockRefused && this.hoverLook) sink.look(e.movementX, e.movementY)
+        if (this.lockRefused && this.hoverLook && !this.hoverPaused) sink.look(e.movementX, e.movementY)
         return
       }
       sink.look(e.clientX - lastX, e.clientY - lastY)
@@ -113,7 +115,7 @@ export class PointerLook {
     canvas.addEventListener('contextmenu', noMenu)
     const lockError = () => (this.lockRefused = true)
     const lockChange = () => {
-      if (this.locked()) this.lockRefused = false
+      if (this.locked()) (this.lockRefused = false), (this.hoverPaused = false) // captured: the mouse steers (review)
     }
     document.addEventListener('pointerlockerror', lockError)
     document.addEventListener('pointerlockchange', lockChange)
@@ -128,6 +130,22 @@ export class PointerLook {
       document.removeEventListener('pointerlockchange', lockChange)
       if (this.locked()) document.exitPointerLock()
     })
+  }
+
+  /**
+   * Captures the mouse unless it is held or a dialog is open: on a click, and when the view comes back in from the
+   * orbit view (owner 2026-12-08: "in tab mode ship doesnt rotate after mouse"; the Tab press is the gesture it needs).
+   */
+  /** Back from the orbit view: where the lock is refused, plain movement turns nothing until a click. */
+  pauseHover(): void {
+    if (this.lockRefused) this.hoverPaused = true
+  }
+
+  capture(): void {
+    if (this.locked() || this.o.dialogOpen()) return
+    // requestPointerLock returns a promise in current browsers; a refusal (e.g. right after Esc) is harmless.
+    const r = this.o.canvas.requestPointerLock() as unknown as Promise<void> | undefined
+    r?.catch?.(() => {})
   }
 
   /** The mouse is captured by this canvas. */

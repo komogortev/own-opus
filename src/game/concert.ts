@@ -303,13 +303,13 @@ export class Concert {
     return `Record on the tape? [${keyLabel(keyBindings.get('melody'))}]`
   }
 
-  /** P play/stop, R rewind: only within reach of the cassette player [proposal]. `at` = his chest (feet + 1 m). */
+  /** Play/stop (the interact key at the player, `game/cassettePoint.ts`; P until pause world), R rewind: only within reach of the cassette player [proposal]. `at` = his chest (feet + 1 m). */
   key(k: 'p' | 'r', at: { x: number; y: number; z: number }): void {
     const c = this.cassette
     if (!c) return
     const d = c.device.distanceTo(at.x, at.y, at.z)
     if (d > DEVICE_REACH_M) {
-      this.lastCassette = `out of reach: the cassette player is ${d.toFixed(1)} m away (in the ${c.device.place}); ${keyLabel(keyBindings.get('cassettePlay'))}/${keyLabel(keyBindings.get('cassetteRewind'))} work within ${DEVICE_REACH_M} m`
+      this.lastCassette = `out of reach: the cassette player is ${d.toFixed(1)} m away (in the ${c.device.place}); ${keyLabel(keyBindings.get('interact'))}/${keyLabel(keyBindings.get('cassetteRewind'))} work within ${DEVICE_REACH_M} m`
       this.o.show('Cassette player', `Too far away. The cassette player is ${c.device.place === 'stage' ? 'on the stage' : 'in your quarters'}.`) // [proposal]
       return
     }

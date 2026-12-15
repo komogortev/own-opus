@@ -65,6 +65,7 @@ export class StationWalker extends KccWalker {
     if (heading) this.heading.set(heading.x, heading.y, heading.z)
     this.reprojectHeading()
     this.fallSpeed = 0
+    this.onSkin = false // a placement is not ground he was carried on
     this.velocity.set(0, 0, 0)
     this.syncOrientation()
   }

@@ -13,6 +13,7 @@
  * name an experience without loading one. The Object3D an experience hangs its geometry on reaches it as the anchor's
  * `root`, typed by the experience (`Experience<Object3D>`), never here.
  */
+import { moveItem, type ItemState, type ItemWhere } from '@/inventory/items'
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Results and the world save (Gap 4)
@@ -38,14 +39,27 @@ export interface WorldSave {
   record(result: ExperienceResult): void
   /** Every result of one experience, oldest first. */
   results(experience: string): readonly ExperienceResult[]
+  /** The player holds item `key` (inventory I2: the names stayed, the meaning is the item's holder). */
   hasKey(key: string): boolean
-  /** A one-time grant (the yacht's key): granting twice is a no-op. */
+  /** Moves item `key` to the player (granting twice keeps one item). */
   grantKey(key: string): void
+  /** Every item and where it is (inventory I2). */
+  items(): readonly ItemState[]
+  /** Moves an item (adds a unique one not yet listed); `now` = world seconds. */
+  move(item: string, where: ItemWhere, now: number): void
 }
 
 export class MemoryWorldSave implements WorldSave {
   private readonly byExperience = new Map<string, ExperienceResult[]>()
-  private readonly keys = new Set<string>()
+  private held: ItemState[]
+
+  /** `items`: the seed (the station world lays the Tern key on dock 3's floor, owner 2026-12-08). */
+  constructor(seed: { items?: readonly ItemState[]; now?: () => number } = {}) {
+    this.held = seed.items ? seed.items.map((s) => moveItem([], s.item, s.where, s.since)[0]!) : []
+    this.now = seed.now ?? (() => 0)
+  }
+
+  private readonly now: () => number
 
   record(result: ExperienceResult): void {
     const list = this.byExperience.get(result.experience) ?? []
@@ -58,11 +72,19 @@ export class MemoryWorldSave implements WorldSave {
   }
 
   hasKey(key: string): boolean {
-    return this.keys.has(key)
+    return this.held.some((s) => s.item === key && s.where.holder === 'player')
   }
 
   grantKey(key: string): void {
-    this.keys.add(key)
+    if (!this.hasKey(key)) this.move(key, { holder: 'player' }, this.now())
+  }
+
+  items(): readonly ItemState[] {
+    return this.held
+  }
+
+  move(item: string, where: ItemWhere, now: number): void {
+    this.held = moveItem(this.held, item, where, now)
   }
 }
 

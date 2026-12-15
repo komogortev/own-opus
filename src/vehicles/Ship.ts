@@ -12,7 +12,7 @@
  * it back. That is the "soft" lock: the planet's motion is gifted on entry and dropped on exit.
  *
  * Each `update(dt, input)`:
- *   1. SOI bands → lock / release the frame;
+ *   1. SOI bands → lock / release the frame (nested, H4.6b: the innermost SOI she is inside);
  *   2. altitude above the nearest body's surface → speed cap (∝ altitude, see `shipPhysics`);
  *   3. thrust input → steer velocity toward input × cap (accel ≤ thrust / mass);
  *      no input, no frame → dampers (steer toward zero);
@@ -23,7 +23,7 @@ import { BoxGeometry, ConeGeometry, Group, Mesh, MeshToonMaterial, Quaternion, V
 import { ProximityTracker, type BandSpec, type ProximityBody } from '@/layers/proximity'
 import type { Attractor } from '@/layers/system/SystemLayer'
 import { SYSTEM_UNITS_PER_METRE } from '@/universe/scale'
-import { ORBIT_FLOOR, circularSpeed, orbitStep, speedCap, speedCapFor, steerVelocity, type SpeedCapParams } from './shipPhysics'
+import { ORBIT_FLOOR, circularSpeed, orbitStep, speedCap, speedCapFor, steerVelocity, steerVelocityAxisFirst, type SpeedCapParams } from './shipPhysics'
 
 /** Ship-side proximity bands. `soi` locks the frame; `low` (altitude ≤ ½ radius) marks low orbit for S4. */
 export const SHIP_BANDS: readonly BandSpec[] = [
@@ -43,6 +43,11 @@ export interface ShipSpec {
   /** Hull length, layer units. */
   length: number
   cap: SpeedCapParams
+  /**
+   * The cap for thrust toward the frame body's centre, when it differs (the Tern's V, owner 2026-12-14: "like falcon",
+   * then "Downward only"): her inward part obeys it, the rest `cap`. Unset: `cap` for all of it.
+   */
+  downCap?: SpeedCapParams
   /** Acceleration floor, units/s²: the cap-proportional ramp never drops below it (lift-off). */
   minAccel: number
   /** Hull turn rate limit, rad/s. */
@@ -90,11 +95,77 @@ export interface ShipInput {
   boost?: boolean
 }
 
-export type ShipMode = 'thrust' | 'damp' | 'orbit-assist' | 'ballistic'
+export type ShipMode = 'thrust' | 'damp' | 'orbit-assist' | 'ballistic' | 'landed'
 
 const NO_INPUT: ShipInput = { thrust: new Vector3() }
 const _target = new Vector3()
 const _d = new Vector3()
+
+/** The ground's reach: within it her height over the ground, she steers relative to it (H4.3 yank fix), m. */
+export const GROUND_REACH_M = 2_000
+
+/** Speed at touchdown under the approach limit, m/s (the calibration row "cap at touchdown 2 m/s"). */
+export const TOUCHDOWN_MS = 2
+/** The braking the approach limit counts on: this fraction of the ship's least acceleration (`minAccel`) [proposal]. */
+export const APPROACH_BRAKE_K = 0.8
+/** With a hull, the surface keep lets her box's lowest point this far into the ground before it holds her, m. */
+export const KEEP_INTO_M = 2
+
+/**
+ * H4.4: the most she may close on the ground at `height` (her keel's) and still stop by contact: `TOUCHDOWN_MS` +
+ * √(2·a·h), a = `APPROACH_BRAKE_K` × her least acceleration. Her braking is never below `minAccel` (`controlAccel`),
+ * so she can always hold it. The altitude cap (0.4/s) shrinks faster than her speed-proportional braking (1/3.3 s)
+ * can follow, so without it she hits at hundreds of m/s.
+ */
+export function approachLimit(height: number, minAccel: number): number {
+  return TOUCHDOWN_MS + Math.sqrt(2 * APPROACH_BRAKE_K * minAccel * Math.max(0, height))
+}
+
+/** What the coast moves: her place and velocity relative to the locked body, and the assist's radius. */
+export interface CoastState {
+  rel: Vector3
+  vel: Vector3
+  orbitRadius: number
+  settled: boolean
+}
+
+/**
+ * One step of her velocity with no input, locked to a body and steering by no carrier: gravity and the orbit assist
+ * (it follows her radius until the radial motion dies out, then holds it). Her place is not moved here (`Ship.update`
+ * moves it after, and the orbit line's prediction the same way, readouts R5).
+ */
+export function coastStep(s: CoastState, f: Pick<Attractor, 'mu' | 'surfaceRadius' | 'soiRadius'>, accel: number, dt: number): void {
+  const r = s.rel.length()
+  const vc = circularSpeed(f.mu, r)
+  const vr = s.vel.dot(_d.copy(s.rel).divideScalar(r))
+  // Follow the radius until the radial motion has died out, then hold it.
+  if (!s.settled) {
+    s.orbitRadius = r
+    if (Math.abs(vr) < 0.02 * vc) s.settled = true
+  }
+  orbitStep(s.rel, s.vel, f.mu, dt, {
+    tau: 1,
+    radialTau: 4,
+    targetRadius: s.orbitRadius,
+    minRadius: f.surfaceRadius * 1.15,
+    maxRadius: (f.soiRadius ?? Infinity) * 0.85,
+    accel,
+  })
+}
+
+/**
+ * Her speed toward the ground while she still slides `side` m/s across it: slow enough that the time to the ground,
+ * h / v, covers losing the slide on the braking left beside the approach's, √(1 − K²) × `minAccel` (the station-to-ground
+ * handover leaves her the station's orbital speed across the ground: about 700 m/s on the PS default).
+ */
+export function slideLimit(height: number, side: number, minAccel: number): number {
+  const aSide = Math.sqrt(1 - APPROACH_BRAKE_K * APPROACH_BRAKE_K) * minAccel
+  return TOUCHDOWN_MS + (Math.max(0, height) * aSide) / Math.max(side, 1e-6)
+}
+const _from = new Vector3()
+const _gv = new Vector3()
+const _spin = new Quaternion()
+const _Y = new Vector3(0, 1, 0)
 
 export class Ship {
   readonly spec: ShipSpec
@@ -107,6 +178,15 @@ export class Ship {
   frame: Attractor | null = null
   /** Orbit assist on (default). Off = a locked ship with no input falls ballistically (test control). */
   assist = true
+  /** The approach limit over a ground on (default, H4.4). Off = the known positive: the altitude cap alone. */
+  approach = true
+  /** Over a ground, braking toward it served first and the slide limit on (default). Off = the known positive. */
+  slide = true
+  /**
+   * H4.6b: SOI bands nest (default): her frame is the innermost body whose SOI she is inside, so leaving a moon hands her
+   * back to its planet. Off = the known positive: flat bands, a moon's exit releases her into the star's frame.
+   */
+  nest = true
   mode: ShipMode = 'damp'
   /** Altitude above the nearest body's sea-level radius. */
   altitude = Infinity
@@ -123,12 +203,46 @@ export class Ship {
   orbitRadius = NaN
   /** Steps in which the hull was pushed back out of a body. */
   surfaceContacts = 0
+  /**
+   * The velocity (this frame's sense) steering is relative to, or null (PLAN S4 H4.2, the Tern near her station): set,
+   * the thrust target is `reference` + input × cap with no radial / tangential split, and with no input the dampers
+   * bring her to it (station-keeping) in place of the orbit assist. The cap still reads the nearest body's altitude.
+   */
+  reference: Vector3 | null = null
+  /**
+   * The ground under her, or null (PLAN S4 H4.3, the Tern's descent): set, the surface keep holds her `clear` above
+   * `radiusUnder(rel)` (the terrain's radius under her, this frame's sense) in place of the frame body's tallest point
+   * plus her length, so she can come down to the ground she is over.
+   */
+  ground: {
+    radiusUnder: (rel: Vector3) => number
+    clear: number
+    /** The ground's velocity at `rel` (the planet's spin), in the frame body's frame: what holds her near it. */
+    velocity?: (rel: Vector3, out: Vector3) => Vector3
+    /** The ground's spin about the frame's +Y, rad/s (a landed ship turns with it). */
+    spinRate?: () => number
+    /** How far her lowest point reaches below her origin along the up at `rel`, m (H4.4: the cap reads her keel). */
+    keel?: (rel: Vector3, q: Quaternion) => number
+    /**
+     * H4.4: sweeps her hull from `from` to `to` (frame-body metres, this step's move) at orientation `q`; her place at
+     * first contact (frame-body metres, the sweep's own path: it runs in the turning ground's frame), or null.
+     * Contact lands her.
+     */
+    contact?: (from: Vector3, to: Vector3, q: Quaternion, dt: number) => Vector3 | null
+  } | null = null
+  /** H4.4: sitting on the ground (any hull contact); she turns with it until thrust with an upward part lifts her. */
+  landed = false
+  /** Her speed relative to the ground at the last touchdown, m/s. */
+  touchdownSpeed = NaN
+  /** Touchdowns since made. */
+  touchdowns = 0
   /** Called on every frame lock (body) or release (null). */
   onFrameChange?: (frame: Attractor | null, from: Attractor | null) => void
   private _tracker = new ProximityTracker(SHIP_BANDS)
   private bodies: ProximityBody[] = []
   private bodySource: readonly Attractor[] = []
-  private settled = false
+  /** The assist has found the radius it holds (`coastStep`). */
+  settled = false
 
   constructor(
     private attractors: () => readonly Attractor[],
@@ -173,6 +287,7 @@ export class Ship {
     // `vel` is already in the resolved frame's sense: no motion hand-over for a placement.
     this.vel.copy(vel)
     this.frameBlend.set(0, 0, 0)
+    this.landed = false
     this.orbitRadius = NaN
     this.settled = false
     this.syncWorld()
@@ -194,11 +309,16 @@ export class Ship {
       }
     }
     const f = this.frame
+    // H4.4: over a ground, the cap reads her keel's height above the ground under her (not the body's sea level)
+    const g = this.ground
+    if (g && f) this.altitude = Math.max(0, this.rel.length() - g.radiusUnder(this.rel) - (g.keel?.(this.rel, this.object.quaternion) ?? 0))
     let cap = speedCap(this.altitude, this.spec.cap)
     let capT = f ? Math.max(cap, ORBIT_FLOOR * circularSpeed(f.mu, this.rel.length())) : cap
+    let capDown = this.spec.downCap && f ? speedCap(this.altitude, this.spec.downCap) : cap
     if (input.boost) {
       cap *= this.spec.boostCap
       capT *= this.spec.boostCap
+      capDown *= this.spec.boostCap
     }
     this.cap = cap
     this.capTangential = capT
@@ -212,48 +332,95 @@ export class Ship {
       this.frameBlend.multiplyScalar(1 - k)
     }
 
+    // Landed (H4.4): she sits where she touched, turning with the ground, until thrust with an upward part lifts her.
+    if (this.landed && g && f) {
+      const up = _d.copy(this.rel).normalize()
+      if (input.thrust.dot(up) > 0.05) this.landed = false
+      else {
+        this.mode = 'landed'
+        const w = g.spinRate?.() ?? 0
+        this.object.quaternion.premultiply(_spin.setFromAxisAngle(_Y, w * dt))
+        this.targetOrientation.copy(this.object.quaternion)
+        // rigidly with the ground: the turn about +Y (stepping along ω × r and rescaling drifted her to the equator,
+        // review of H4.4)
+        this.rel.applyAxisAngle(_Y, w * dt)
+        if (g.velocity) g.velocity(this.rel, this.vel)
+        else this.vel.set(0, 0, 0)
+        this.syncWorld()
+        return
+      }
+    }
+
     // The hull turns toward the pilot's view at a bounded rate.
     this.object.quaternion.rotateTowards(this.targetOrientation, this.spec.turnRate * dt)
 
     const thrusting = input.thrust.lengthSq() > 1e-12
+    const ref = this.reference
     if (thrusting) {
       this.mode = 'thrust'
       this.orbitRadius = NaN
       this.settled = false
       // Radial part obeys the altitude cap; the tangential part may run up to orbital speed.
-      if (f) {
+      // Its inward part obeys `downCap` when one is set (the Tern's V: only her way down is fast).
+      if (f && (!ref || capDown !== cap)) {
         const rHat = _d.copy(this.rel).normalize()
         const ir = input.thrust.dot(rHat)
-        _target.copy(input.thrust).addScaledVector(rHat, -ir).multiplyScalar(capT).addScaledVector(rHat, ir * cap)
+        _target.copy(input.thrust).addScaledVector(rHat, -ir).multiplyScalar(ref ? cap : capT).addScaledVector(rHat, ir * (ir < 0 ? capDown : cap))
       } else _target.copy(input.thrust).multiplyScalar(cap)
-      steerVelocity(this.vel, _target, this.controlAccel(_target.length()), dt)
-    } else if (!f) {
+      // H4.4: over a ground, her speed toward it is held to what she can stop from (2 m/s at contact)
+      // (and to what lets her lose her slide across it first), her braking toward it served first
+      const over = g && f && this.approach
+      // the slide rule only within the ground's reach (review of H4.4: higher up the slide is not hers to lose, and the
+      // rule slowed her whole descent from the station)
+      const slide = over && this.slide && this.altitude <= GROUND_REACH_M
+      if (over) {
+        const rHat = _d.copy(this.rel).normalize()
+        const inward = -_target.dot(rHat)
+        // her slide across the ground (its own velocity, whatever reference she steers by)
+        if (g.velocity) g.velocity(this.rel, _gv)
+        else _gv.set(0, 0, 0)
+        _gv.subVectors(this.vel, _gv)
+        const side = _gv.addScaledVector(rHat, -_gv.dot(rHat)).length()
+        const vMax = Math.min(approachLimit(this.altitude, this.spec.minAccel), slide ? slideLimit(this.altitude, side, this.spec.minAccel) : Infinity)
+        if (inward > vMax) _target.addScaledVector(rHat, inward - vMax)
+      }
+      const aim = _target.length()
+      if (ref) _target.add(ref)
+      const a = this.controlAccel(aim, ref)
+      if (slide) steerVelocityAxisFirst(this.vel, _target, a, dt, _d.copy(this.rel).normalize())
+      else steerVelocity(this.vel, _target, a, dt)
+    } else if (!f || ref) {
       this.mode = 'damp'
-      steerVelocity(this.vel, _target.set(0, 0, 0), this.controlAccel(0), dt)
+      if (ref) {
+        this.orbitRadius = NaN // station-keeping: an orbit the assist held before is not hers any more
+        this.settled = false
+      }
+      if (ref) _target.copy(ref)
+      else _target.set(0, 0, 0)
+      steerVelocity(this.vel, _target, this.controlAccel(0, ref), dt)
     } else if (!this.assist) {
       this.mode = 'ballistic'
       orbitStep(this.rel, this.vel, f.mu, dt, null)
     } else {
       this.mode = 'orbit-assist'
-      const r = this.rel.length()
-      const vc = circularSpeed(f.mu, r)
-      const vr = this.vel.dot(_d.copy(this.rel).divideScalar(r))
-      // Follow the radius until the radial motion has died out, then hold it.
-      if (!this.settled) {
-        this.orbitRadius = r
-        if (Math.abs(vr) < 0.02 * vc) this.settled = true
-      }
-      orbitStep(this.rel, this.vel, f.mu, dt, {
-        tau: 1,
-        radialTau: 4,
-        targetRadius: this.orbitRadius,
-        minRadius: f.surfaceRadius * 1.15,
-        maxRadius: (f.soiRadius ?? Infinity) * 0.85,
-        accel: this.accel,
-      })
+      coastStep(this, f, this.accel, dt)
     }
 
+    _from.copy(this.rel)
     this.rel.addScaledVector(this.vel, dt)
+    const at = g?.contact && f ? g.contact(_from, this.rel, this.object.quaternion, dt) : null
+    if (at && g) {
+      this.rel.copy(at)
+      if (g.velocity) g.velocity(this.rel, _gv)
+      else _gv.set(0, 0, 0)
+      this.touchdownSpeed = this.vel.distanceTo(_gv)
+      this.touchdowns++
+      this.vel.copy(_gv)
+      this.landed = true
+      this.mode = 'landed'
+      this.orbitRadius = NaN
+      this.settled = false
+    }
     this.keepAboveSurface()
     this.syncWorld()
   }
@@ -283,8 +450,9 @@ export class Ship {
    * ≈ `rampS` at any cap; brakes harder when already above the cap, so a falling cap cannot be
    * overrun. Never below `minAccel` (lift-off, where the cap is a few m/s), never above thrust / mass.
    */
-  private controlAccel(targetSpeed: number): number {
-    return Math.min(this.accel, Math.max(this.spec.minAccel, Math.max(targetSpeed, this.speed) / this.spec.rampS))
+  private controlAccel(targetSpeed: number, ref: Vector3 | null = null): number {
+    const speed = ref ? _d.copy(this.vel).sub(ref).length() : this.speed // relative to the reference, when one is set
+    return Math.min(this.accel, Math.max(this.spec.minAccel, Math.max(targetSpeed, speed) / this.spec.rampS))
   }
 
   private syncWorld(): void {
@@ -300,6 +468,18 @@ export class Ship {
       this.bodies = src.map((a) => ({ id: a.id, position: a.position, radius: a.radius, soiRadius: a.soiRadius }))
     }
     const events = this._tracker.update({ position: this.worldPosition, fovDeg: 60 }, this.bodies, dt)
+    if (this.nest) {
+      // H4.6b: her frame is the innermost SOI she is inside (a moon's lies within its planet's), so leaving a moon hands
+      // her back to its planet and entering one takes her from it; re-read only when an SOI band changed
+      if (!events.some((e) => e.band === 'soi')) return
+      let next: Attractor | null = null
+      for (const a of src) {
+        if (a.soiRadius === undefined || !this._tracker.has(a.id, 'soi')) continue
+        if (!next || a.soiRadius < next.soiRadius!) next = a
+      }
+      if (next !== this.frame) this.setFrame(next, dt)
+      return
+    }
     for (const e of events) {
       if (e.band !== 'soi') continue
       const body = src.find((a) => a.id === e.bodyId)
@@ -341,7 +521,10 @@ export class Ship {
     const f = this.frame
     if (!f) return
     const r = this.rel.length()
-    const min = f.surfaceRadius + this.spec.length
+    const g = this.ground
+    // with a keel (H4.4) the keep is a last resort below contact: her box's lowest point `KEEP_INTO_M` into the ground
+    const clear = g?.keel ? g.keel(this.rel, this.object.quaternion) - KEEP_INTO_M : g?.clear
+    const min = g ? g.radiusUnder(this.rel) + clear! : f.surfaceRadius + this.spec.length
     if (r >= min || !(r > 0)) return
     this.rel.multiplyScalar(min / r)
     const n = _d.copy(this.rel).normalize()

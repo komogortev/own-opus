@@ -9,7 +9,7 @@ import type { Texture } from 'three'
 import type { LayerState } from '@/layers/contract'
 import type { SurfaceBody, SurfaceLayer } from '@/layers/surface/SurfaceLayer'
 import { WorkerTileBuildService } from '@/prefabs/planet/tiles/tileBuildService'
-import { UniverseFrames, starDirectionInBody } from '@/universe/station'
+import { UniverseFrames, starDirectionInBody, systemBodies } from '@/universe/station'
 import type { WorldRuntime } from './WorldRuntime'
 
 /** The surface's part key. */
@@ -22,13 +22,25 @@ export interface SurfacePart {
   resume?: LayerState
 }
 
-/** The surface of the profile's first planet; `body` is the scene's figure (a world part may not import actors). */
-export function surfacePart(world: WorldRuntime, body?: (gradient: Texture, footOffset: number) => SurfaceBody): Promise<SurfacePart> {
+/**
+ * A body's surface part key, by its index in `systemBodies` (the planets, then their moons): the first planet's is
+ * `SURFACE_PART` (the surface scene's), the others' carry the index.
+ */
+export const surfacePartKey = (planetIndex: number): string => (planetIndex === 0 ? SURFACE_PART : `${SURFACE_PART}:${planetIndex}`)
+
+/**
+ * The surface of body `planetIndex` in `systemBodies` (the first planet by default: the surface scene's); `body` is the
+ * scene's figure (a world part may not import actors). PLAN S4 H4.6: each planet's is its own part, built once per
+ * session and profile grade (the helm builds the next planet's when the Tern enters its SOI) and kept for the flight
+ * back. H4.6b: a moon's too, by its index after the planets.
+ */
+export function surfacePart(world: WorldRuntime, body?: (gradient: Texture, footOffset: number) => SurfaceBody, planetIndex = 0): Promise<SurfacePart> {
   return world.part(
-    SURFACE_PART,
+    surfacePartKey(planetIndex),
     async (): Promise<SurfacePart> => {
       const [{ SurfaceLayer }, profile] = await Promise.all([import('@/layers/surface/SurfaceLayer'), world.profile()])
-      const spec = profile.planets[0]!
+      const spec = systemBodies(profile.planets)[planetIndex]
+      if (!spec) throw new Error(`no body ${planetIndex} in the profile`)
       const frames = new UniverseFrames(profile.planets)
       const service = new WorkerTileBuildService(2)
       try {

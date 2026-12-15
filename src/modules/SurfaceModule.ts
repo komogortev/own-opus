@@ -7,6 +7,7 @@
  * camera (yaw turns the body) · Esc menu. No wheel zoom (owner 2026-12-05: zoom only by dialogue or cinematic direction).
  * Debug handle: `window.__universe.surface`.
  */
+import { worldPause } from '@/universe/pause'
 import type { WebGLRenderer } from 'three'
 import { FEEL } from '@/universe/feel'
 import type { EngineContext, ShellContext } from '@/vendor/engine-core'
@@ -265,9 +266,10 @@ export class SurfaceModule extends SceneModule implements SceneActionProvider {
     layer.input.right = this.auto.on ? 0 : side
     layer.input.boost = this.auto.on ? this.auto.boost : k.has('shift') ? this.runBoost : 1
 
-    this.world?.clock.step(dtFrame) // the view on screen steps the world's clock
+    const paused = worldPause.paused // pause world: no clock, no steps, no backlog; look and zoom go on
+    if (!paused) this.world?.clock.step(dtFrame) // the view on screen steps the world's clock
     const t0 = performance.now()
-    this.acc += dtFrame
+    this.acc = paused ? 0 : this.acc + dtFrame
     let steps = 0
     while (this.acc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
       layer.tick(FIXED_DT)

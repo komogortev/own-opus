@@ -16,7 +16,7 @@ import { SlidingDoors } from './SlidingDoors'
 import { StationPhysics } from './StationPhysics'
 import { StationWalker } from './StationWalker'
 import { passageDoors, type DoorRule } from './doors'
-import { SKIN, RING_ROOM, DOCK_SEGMENTS, UNDERDECK_HOLES, WALK_BOXES as WALK, BAY_SEGMENTS, DOCK_ROUTE, LIFT_TO_HUB, hubToCollar, PASSAGE, PASSAGE_BOXES, buildPassageBoxes, legOut, passagePoint, ringLoop, segmentBearing, type PassageOptions } from './passages'
+import { SKIN, RING_ROOM, DOCK_SEGMENTS, UNDERDECK_HOLES, WALK_BOXES as WALK, BAY_SEGMENTS, DOCK_ROUTE, LIFT_TO_HUB, hubToCollar, PASSAGE, PASSAGE_BOXES, buildPassageBoxes, legOut, passagePoint, ringLoop, segmentBearing, type PassageOptions, collarThreshold } from './passages'
 import { SECTOR, SECTOR_BOXES, boxSpanAt, type SectorBox, type Waypoint } from './sectorLayout'
 import { TourDriver } from './tour'
 import { LIFT_FRONT, Lift } from './Lift'
@@ -102,7 +102,8 @@ describe('passages: the spawn room to dock 3’s collar on foot', () => {
 
   it('the collar’s outer hatch is shut: walking on past the collar gets nowhere', async () => {
     const past: Waypoint[] = [...DOCK_ROUTE.slice(-1), { p: passagePoint(Math.PI, PASSAGE.collarFace + 3), label: 'outside the collar' }]
-    const r = await walk(world(), past, passagePoint(Math.PI, PASSAGE.armEnd - 2))
+    // shut: the runtime's threshold stands (`StationLayer` lifts it only once the hatch is fully open)
+    const r = await walk([...world(), collarThreshold(Math.PI)], past, passagePoint(Math.PI, PASSAGE.armEnd - 2))
     expect(r.stuck).toBe(true)
     expect(r.stuckAt).toBe('outside the collar')
     expect(Math.hypot(r.end[0], r.end[2])).toBeLessThan(PASSAGE.collarFace)
@@ -182,15 +183,15 @@ describe('passages: the technical ring walked all the way round', () => {
 
 describe('passages: see-through skin (owner 2026-12-07: "transparent … frosted glass … X-ray along with glass")', () => {
   /** The opaque walls left in a build: [radius, bearing] of each. */
-  const opaque = (o: PassageOptions = {}) => buildPassageBoxes(o).filter((b) => b.kind === 'wall').map((b) => [Math.hypot(b.center[0], b.center[2]), Math.atan2(b.center[0], b.center[2])])
+  const opaque = (o: PassageOptions = {}) => buildPassageBoxes(o).filter((b) => b.kind === 'wall' && !b.hidden).map((b) => [Math.hypot(b.center[0], b.center[2]), Math.atan2(b.center[0], b.center[2])])
 
   it('KNOWN POSITIVE: a solid beam planted in the spoke shows as an opaque wall besides the hatches', () => {
-    expect(opaque({ lowCeiling: { r: 150, clear: 1.5 } })).toHaveLength(5)
+    expect(opaque({ lowCeiling: { r: 150, clear: 1.5 } })).toHaveLength(9)
   })
 
-  it('every wall and ceiling is the see-through skin but the 4 collars’ shut outer hatches', () => {
+  it('every wall and ceiling is the see-through skin but the 4 collars’ outer hatch walls (2 pieces round each round hatch, 2026-12-08)', () => {
     const left = opaque()
-    expect(left).toHaveLength(4)
+    expect(left).toHaveLength(8)
     for (const [r] of left) expect(r).toBeCloseTo(PASSAGE.collarFace + PASSAGE.wall / 2, 1)
     expect(PASSAGE_BOXES.filter((b) => b.kind === SKIN).every((b) => b.collide)).toBe(true)
   })

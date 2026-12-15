@@ -12,7 +12,7 @@ export interface StationViewsOptions {
   container: HTMLElement
   /** Makes the orbit view (the scenes layer hands it in); none = inside only. */
   orbit?: OrbitViewFactory
-  /** His feet in interior metres, read when the view goes out. */
+  /** What he drives in interior metres (his feet, or the Tern at her helm): the orbit view follows it every frame. */
   feet(): [number, number, number]
   /** The interior canvas's size (the interior camera's aspect). */
   onSize(w: number, h: number): void
@@ -46,7 +46,7 @@ export class StationViews {
       if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock()
       let v: OrbitView
       try {
-        v = await this.o.orbit!(this.o.world, this.o.container, this.o.feet())
+        v = await this.o.orbit!(this.o.world, this.o.container, this.o.feet(), this.o.feet)
       } catch (err) {
         console.error('[station] the orbit view failed; staying inside', err)
         if (gen === this.seq && !this.disposed) (this.view = 'inside'), (this.detachInside ??= this.o.world.attach('interior', this.o.container, this.o.onSize))

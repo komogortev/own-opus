@@ -17,6 +17,9 @@ import type { Seat } from './source'
 import { BenchWalk, PILOT_HINT } from './walk'
 import { yardLayout } from './yard'
 import { BenchPilot } from './pilot'
+import { speedCap } from '@/vehicles/shipPhysics'
+import { TOY, profileFor } from '@/universe/profiles'
+import { combination, comboProfile } from '@/universe/combinations'
 
 const def: EntityDef = { def: 'x', collider: { mode: 'none' }, instancing: 'unique', parts: [{ name: 'post', prim: { kind: 'box' }, at: [8, 0, 8], size: [0.2, 1, 0.2], slot: 'yacht.hull' }] }
 const HELM: Seat = { name: TERN_HELM_SEAT, zone: { center: [0, 0.9, -3], half: [0.4, 1, 0.35] }, stand: [0, 0, -2.95], facing: [0, 0, -1] }
@@ -82,6 +85,22 @@ describe('the speed classes (owner 2026-12-07)', () => {
     expect(ternCap('full').max).toBeGreaterThan(1000)
   })
 
+  it('folded top speed 10 m/s on every grade (owner 2026-12-13: "increase the max speed without sails by half", then "increase base speed to 10"); near the ground the altitude cap still binds. KNOWN POSITIVE: the old 7.5 m/s fails it', () => {
+    const OLD = 7.5
+    const grades = [TOY, profileFor('pseudo-real')!, comboProfile(combination('PS'))]
+    for (const g of grades) {
+      const atStation = speedCap(g.station.altitudeM, ternCap('slow'))
+      expect(atStation).toBe(10)
+      expect(speedCap(g.station.altitudeM, { ...ternCap('slow'), max: OLD })).not.toBe(10) // KNOWN POSITIVE
+      expect(speedCap(g.station.altitudeM, ternCap('full'))).toBeGreaterThan(10) // raised: unchanged, far above
+    }
+    expect(ternCap('full').max).toBe(24000) // the sails-raised top, untouched
+    expect(speedCap(10, ternCap('slow'))).toBe(4) // 10 m up: 0.4 × altitude, as before
+    expect(speedCap(2, ternCap('slow'))).toBe(2) // touchdown: the 2 m/s floor, as before
+    expect(speedCap(25, ternCap('slow'))).toBe(10) // where the altitude cap stops binding (was 18.75 m at 7.5, 12.5 m at 5)
+    expect(speedCap(18.75, ternCap('slow'))).toBe(7.5) // below 25 m the altitude cap, as before
+  })
+
   it('keys on the rev-47 def: its `sails` set starts `folded` and has `raised`; its seat `pilotBed` exists', () => {
     const asset = assetFromModule('YACHT_TERN_DRAFT', draft as unknown as Record<string, unknown>)
     const set = asset.poses!.find((s) => s.name === TERN_FOLD_SET)!
@@ -106,8 +125,8 @@ describe('boarding and flying the Tern (L77)', () => {
     board(w)
     climb(w, 40)
     hold(w, 'KeyW', 300)
+    press('KeyX')
     press('KeyF')
-    press('KeyE')
     const v = pilot.ship.speed
     expect(pilot.autopilot).toBe('hold')
     w.walker.placeAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 })
@@ -145,10 +164,11 @@ describe('boarding and flying the Tern (L77)', () => {
     expect(pilot.ship.mode).toBe('thrust')
     expect(pilot.ship.speed).toBeGreaterThan(TERN_SLOW_MS * 0.9)
     expect(pilot.ship.speed).toBeLessThanOrEqual(TERN_SLOW_MS + 1e-6)
+    expect(pilot.ship.speed).toBeGreaterThan(7.5 * 1.1) // flown past the old 7.5 m/s cap (owner 2026-12-13: "increase base speed to 10")
     expect(craft.position.y).toBeGreaterThan(30)
     states = RAISED
     hold(w, 'KeyW', 300)
-    expect(pilot.ship.speed).toBeGreaterThan(3 * TERN_SLOW_MS)
+    expect(pilot.ship.speed).toBeGreaterThan(1.5 * TERN_SLOW_MS) // 15 m/s: at 40 m up the raised speed is the altitude cap's 16
     w.dispose()
   })
 
@@ -158,7 +178,7 @@ describe('boarding and flying the Tern (L77)', () => {
     board(w)
     climb(w, 40)
     hold(w, 'KeyW', 300)
-    expect(pilot.ship.speed).toBeGreaterThan(3 * TERN_SLOW_MS)
+    expect(pilot.ship.speed).toBeGreaterThan(1.5 * TERN_SLOW_MS) // 15 m/s: at 40 m up the raised speed is the altitude cap's 16
     states = { sails: { from: 'raised', to: 'folded', t: 0.1 } }
     hold(w, 'KeyW', 300)
     expect(pilot.ship.speed).toBeLessThanOrEqual(TERN_SLOW_MS + 1e-3)
@@ -209,7 +229,7 @@ describe('boarding and flying the Tern (L77)', () => {
     hold(w, 'KeyW', 90)
     const v = pilot.ship.speed
     expect(v).toBeGreaterThan(1)
-    press('KeyE')
+    press('KeyF')
     expect(w.pilot).toBeNull()
     expect(w.seated).toBeNull()
     frames(w, 1, pilot)
@@ -233,8 +253,8 @@ describe('boarding and flying the Tern (L77)', () => {
       climb(w, 40)
       hold(w, 'KeyW', 300)
       const v = pilot.ship.vel.clone()
-      expect(v.length()).toBeGreaterThan(3 * TERN_SLOW_MS)
-      if (on) press('KeyF')
+      expect(v.length()).toBeGreaterThan(1.5 * TERN_SLOW_MS) // 15 m/s: at 40 m up the raised speed is the altitude cap's 16
+      if (on) press('KeyX')
       expect(pilot.autopilot).toBe(on ? 'hold' : 'off')
       frames(w, 300)
       if (on) {
@@ -251,7 +271,7 @@ describe('boarding and flying the Tern (L77)', () => {
     climb(w, 10)
     hold(w, 'KeyW', 120)
     expect(pilot.ship.speed).toBeGreaterThan(1)
-    press('KeyF')
+    press('KeyX')
     expect(pilot.autopilot).toBe('stop')
     frames(w, 300)
     expect(hint.textContent).toContain('autopilot: stopping')
@@ -271,9 +291,9 @@ describe('boarding and flying the Tern (L77)', () => {
     board(w)
     climb(w, 40)
     hold(w, 'KeyW', 300)
-    press('KeyF')
+    press('KeyX')
     const v = pilot.ship.speed
-    press('KeyE')
+    press('KeyF')
     expect(w.pilot).toBeNull()
     expect(w.seated).toBeNull()
     const z0 = craft.position.z
@@ -287,7 +307,7 @@ describe('boarding and flying the Tern (L77)', () => {
     const { w, craft } = await yard()
     board(w)
     hold(w, 'ShiftLeft', 360)
-    press('KeyE')
+    press('KeyF')
     frames(w, 60)
     const cam = (w as unknown as { camera: PerspectiveCamera }).camera
     expect(craft.position.y).toBeGreaterThan(8)

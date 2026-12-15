@@ -3,10 +3,12 @@
  * No samples: the murmur is looped noise through a voice-band filter with a slow swell; a clap is a short burst of
  * noise through a band-pass, at a random pitch and level. Parameters `[proposal]`: the owner's ear decides.
  */
+import { worldPause } from '@/universe/pause'
 import { clapTimes, type ApplauseKind, type HallSound } from './hallSound'
 
 export function createHallSound(): HallSound {
   const ctx = new AudioContext()
+  const unhold = worldPause.holdAudio(ctx) // pause world: the sound stands with the world
   void ctx.resume()
   const master = ctx.createGain()
   master.gain.value = 0.8
@@ -91,6 +93,7 @@ export function createHallSound(): HallSound {
     dispose() {
       src.stop()
       lfo.stop()
+      unhold()
       void ctx.close()
     },
   }

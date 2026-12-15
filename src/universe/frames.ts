@@ -56,6 +56,45 @@ export type Attitude = 'inertial' | 'nadir' | 'cap-nadir'
 
 const scratch = { a: [0, 0, 0] as [number, number, number], b: [0, 0, 0] as [number, number, number] }
 
+/**
+ * A frame something carries (owner 2026-12-08: "Yes, frame tree"): no orbit, its pose in its parent is whatever the
+ * thing moving it last wrote (`local`), e.g. the Tern under the station, flown in the station's metres.
+ */
+export class CarriedFrame implements Frame {
+  readonly local: Pose = makePose()
+  constructor(
+    readonly id: string,
+    readonly parent: Frame,
+  ) {}
+
+  localPose(_t: number, out: Pose): Pose {
+    out.position.copy(this.local.position)
+    out.quaternion.copy(this.local.quaternion)
+    return out
+  }
+}
+
+const Y_AXIS = new Vector3(0, 1, 0)
+
+/**
+ * A body's turning frame (PLAN shared-frame A0, `docs/plans/shared-frame.md`): the origin at its parent's, the axes
+ * turned about the parent's +Y by `angle(t)`, as a planet's surface turns (`planetSpinAngle`). A body vector b is
+ * `angle`-turned into the parent: Ry(angle)·b.
+ */
+export class SpinFrame implements Frame {
+  constructor(
+    readonly id: string,
+    readonly parent: Frame,
+    private readonly angle: (t: number) => number,
+  ) {}
+
+  localPose(t: number, out: Pose): Pose {
+    out.position.set(0, 0, 0)
+    out.quaternion.setFromAxisAngle(Y_AXIS, this.angle(t))
+    return out
+  }
+}
+
 export class OrbitFrame implements Frame {
   constructor(
     readonly id: string,
@@ -116,6 +155,40 @@ export function worldPose(frame: Frame, t: number, out: Pose = makePose()): Pose
     out.position.applyQuaternion(parentPose.quaternion).add(parentPose.position)
     out.quaternion.premultiply(parentPose.quaternion)
   }
+  return out
+}
+
+/** Pose of `frame` in its ancestor `anc` (null: the root) at time `t`: the chain composed up to it, not past it. */
+function poseInAncestor(frame: Frame, anc: Frame | null, t: number, out: Pose, parentPose: Pose): Pose {
+  out.position.set(0, 0, 0)
+  out.quaternion.identity()
+  for (let f: Frame | null = frame; f && f !== anc; f = f.parent) {
+    f.localPose(t, parentPose)
+    out.position.applyQuaternion(parentPose.quaternion).add(parentPose.position)
+    out.quaternion.premultiply(parentPose.quaternion)
+  }
+  return out
+}
+
+const poseInScratch = { ref: makePose(), step: makePose(), q: new Quaternion() }
+
+/**
+ * Pose of `frame` in `ref` at time `t` (PLAN shared-frame A0: the one answer every conversion between two frames is
+ * held to). Both are composed only up to their nearest common ancestor, so two frames near each other (the Tern and a
+ * planet's surface) never pass through star-centred metres, where a double's spacing is ~3e-5 m at 1 AU. `out` must not
+ * be a frame's own `local` (it is zeroed before the chain is read; review of A0).
+ */
+export function poseIn(frame: Frame, ref: Frame, t: number, out: Pose = makePose()): Pose {
+  const above = new Set<Frame>()
+  for (let f: Frame | null = ref; f; f = f.parent) above.add(f)
+  let common: Frame | null = frame
+  while (common && !above.has(common)) common = common.parent
+  const s = poseInScratch
+  poseInAncestor(frame, common, t, out, s.step)
+  poseInAncestor(ref, common, t, s.ref, s.step)
+  s.q.copy(s.ref.quaternion).invert()
+  out.position.sub(s.ref.position).applyQuaternion(s.q)
+  out.quaternion.premultiply(s.q)
   return out
 }
 

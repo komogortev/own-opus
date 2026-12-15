@@ -15,9 +15,9 @@ export type ActionId =
   | 'forward' | 'back' | 'left' | 'right'
   | 'turnLeft' | 'turnRight' | 'tiltUp' | 'tiltDown'
   | 'run' | 'jump'
-  | 'interact' | 'meditate' | 'melody' | 'cassettePlay' | 'cassetteRewind' | 'dialogHistory'
-  | 'tour' | 'ceiling' | 'hoverLook'
-  | 'nextEpisode' | 'crowdSpeed' | 'visitors'
+  | 'interact' | 'meditate' | 'melody' | 'cassetteRewind' | 'dialogHistory'
+  | 'tour' | 'ceiling' | 'hoverLook' | 'arView' | 'pause'
+  | 'nextEpisode' | 'visitors'
 
 export type ActionGroup = 'Move' | 'Look' | 'Act' | 'View' | 'Dev'
 
@@ -39,17 +39,17 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: 'turnRight', label: 'Turn right', group: 'Look', key: 'arrowright' },
   { id: 'tiltUp', label: 'Look up', group: 'Look', key: 'arrowup' },
   { id: 'tiltDown', label: 'Look down', group: 'Look', key: 'arrowdown' },
-  { id: 'interact', label: 'Talk / use (in reach)', group: 'Act', key: 'e' },
+  { id: 'interact', label: 'Talk / use (in reach)', group: 'Act', key: 'f' }, // owner 2026-12-08: "move interact to f"
   { id: 'meditate', label: 'Meditate (an hour passes)', group: 'Act', key: 'm' },
   { id: 'melody', label: 'Melody keyboard open / close', group: 'Act', key: 'k' },
-  { id: 'cassettePlay', label: 'Cassette play / stop', group: 'Act', key: 'p' },
   { id: 'cassetteRewind', label: 'Cassette rewind', group: 'Act', key: 'r' },
   { id: 'dialogHistory', label: 'Dialogue history show / hide', group: 'Act', key: 'h' },
   { id: 'tour', label: 'Scripted tour', group: 'View', key: 't' },
   { id: 'ceiling', label: 'Top-floor ceiling see-through', group: 'View', key: 'c' },
   { id: 'hoverLook', label: 'Look by mouse hover', group: 'View', key: 'l' },
+  { id: 'arView', label: 'AR view on / off', group: 'View', key: 'z' }, // owner 2026-12-14: "Z for the AR key"
+  { id: 'pause', label: 'Pause the world / resume', group: 'View', key: 'p' }, // pause world, owner 2026-12-14 (P; the cassette plays on F)
   { id: 'nextEpisode', label: 'Skip to the next episode', group: 'Dev', key: 'n' },
-  { id: 'crowdSpeed', label: 'Crowd speed ×4 / ×1', group: 'Dev', key: 'f' },
   { id: 'visitors', label: '10 visitors arrive', group: 'Dev', key: 'v' },
 ]
 
@@ -59,6 +59,25 @@ export const ACTION_GROUPS: readonly ActionGroup[] = ['Move', 'Look', 'Act', 'Vi
 export const RESERVED_KEYS: ReadonlySet<string> = new Set(['escape', 'enter', 'backspace', '/', 'tab', ...'0123456789'])
 
 export const STORAGE_KEY = 'universe.keybindings.v1'
+
+/**
+ * Actions that may not sit on a melody note key: the melody toggle (the open keyboard would play it instead of closing)
+ * and the pause (the shell takes it before the scene, so the open keyboard would lose that note; review of pause world).
+ */
+const OFF_NOTES: ReadonlySet<ActionId> = new Set<ActionId>(['melody', 'pause'])
+const isNote = (k: string) => QWERTY_TWO_OCTAVES[k] !== undefined
+
+/**
+ * Actions added after players had saved maps: a saved map may already hold their default key for another action. Such
+ * an action then takes a free letter (`load`); a conflict among the other actions still drops the map.
+ */
+const LATE_ACTIONS: readonly ActionId[] = ['arView', 'pause'] // readouts R1, pause world, 2026-12-14
+
+/** Actions that had a key and no longer do; a stored override for one is skipped, not a reason to drop the map. */
+const RETIRED: ReadonlySet<string> = new Set([
+  'crowdSpeed', // owner 2026-12-08: "no need for explicit crowd speed, only form menu" (Settings → Time & scale)
+  'cassettePlay', // owner 2026-12-14: "cassette should interact normally through f" (P pauses the world)
+])
 
 /** The subset of a KeyboardEvent `layoutKey` reads. */
 export interface KeyLikeCode {
@@ -135,13 +154,13 @@ export class KeyBindings {
   set(action: ActionId, rawKey: string): BindResult {
     const key = rawKey.toLowerCase()
     if (RESERVED_KEYS.has(key)) return { ok: false, reason: `${keyLabel(key)} is fixed (menu, dialog answers or decks)` }
-    if (action === 'melody' && QWERTY_TWO_OCTAVES[key] !== undefined)
-      return { ok: false, reason: `${keyLabel(key)} plays a note on the melody keyboard, so it could not close it` }
+    if (OFF_NOTES.has(action) && isNote(key))
+      return { ok: false, reason: action === 'melody' ? `${keyLabel(key)} plays a note on the melody keyboard, so it could not close it` : `${keyLabel(key)} plays a note on the melody keyboard` }
     const old = this.map[action]
     if (old === key) return { ok: true }
     const other = this.action(key)
-    if (other === 'melody' && QWERTY_TWO_OCTAVES[old] !== undefined)
-      return { ok: false, reason: `${keyLabel(key)} closes the melody keyboard; its swap key ${keyLabel(old)} is a note key` }
+    if (other && OFF_NOTES.has(other) && isNote(old))
+      return { ok: false, reason: `${keyLabel(key)} ${other === 'melody' ? 'closes the melody keyboard' : 'pauses the world'}; its swap key ${keyLabel(old)} is a note key` }
     this.map[action] = key
     if (other) this.map[other] = old
     this.save()
@@ -185,11 +204,16 @@ export class KeyBindings {
       const over = JSON.parse(raw) as Record<string, unknown>
       const next: Record<ActionId, string> = { ...DEFAULTS }
       for (const [id, key] of Object.entries(over)) {
+        if (RETIRED.has(id)) continue
         if (!(id in DEFAULTS) || typeof key !== 'string' || RESERVED_KEYS.has(key)) throw new Error('bad binding')
         next[id as ActionId] = key
       }
+      // An action added after the map was saved (R1's `arView` on Z) keeps its default key unless he gave that key to
+      // another action; then it takes the first free letter, and his map stays (review of R1: the duplicate dropped it).
+      for (const id of LATE_ACTIONS)
+        if (!(id in over) && ACTIONS.some((b) => b.id !== id && next[b.id] === next[id])) next[id] = freeLetter(next, OFF_NOTES.has(id))
       if (new Set(Object.values(next)).size !== ACTIONS.length) throw new Error('duplicate key')
-      if (QWERTY_TWO_OCTAVES[next.melody] !== undefined) throw new Error('melody toggle on a note key')
+      for (const id of OFF_NOTES) if (isNote(next[id])) throw new Error(`${id} on a note key`)
       this.map = next
     } catch {
       this.storage?.removeItem(STORAGE_KEY)
@@ -199,6 +223,14 @@ export class KeyBindings {
   private emit(): void {
     for (const fn of this.listeners) fn()
   }
+}
+
+/** The first letter no action holds (`offNotes`: and no melody note key). */
+function freeLetter(map: Record<ActionId, string>, offNotes = false): string {
+  const used = new Set(Object.values(map))
+  const k = [...'abcdefghijklmnopqrstuvwxyz'].find((c) => !used.has(c) && !RESERVED_KEYS.has(c) && !(offNotes && isNote(c)))
+  if (!k) throw new Error('no free key')
+  return k
 }
 
 const browserStorage = (): BindingStorage | undefined => {

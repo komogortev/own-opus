@@ -278,7 +278,7 @@ describe('Concert (M4.6d)', () => {
     t.device.distanceTo.mockReturnValue(DEVICE_REACH_M + 2)
     t.concert.key('p', { x: 0, y: 1, z: 0 })
     expect(t.deck.toggle).toHaveBeenCalledTimes(1)
-    expect(t.concert.lastCassette).toBe(`out of reach: the cassette player is ${(DEVICE_REACH_M + 2).toFixed(1)} m away (in the stage); P/R work within ${DEVICE_REACH_M} m`)
+    expect(t.concert.lastCassette).toBe(`out of reach: the cassette player is ${(DEVICE_REACH_M + 2).toFixed(1)} m away (in the stage); F/R work within ${DEVICE_REACH_M} m`)
   })
 
   it('N1 on M4: the tape speaks on play, the verdict resolves once at its end, only at the Concert', () => {

@@ -16,12 +16,16 @@ export { WALKER_PROFILE }
 export type { WalkInput } from '@/player/KccWalker'
 
 export class SphereWalker extends KccWalker {
+  /** Rapier sees him at `position − physics.origin` (H4.1 floating origin); `position` stays planet-centred metres. */
+  protected override readonly origin: Vector3
+
   constructor(
     physics: SurfacePhysics,
     private readonly desc: PlanetDescriptor,
     profile: CharacterMoverProfile = WALKER_PROFILE,
   ) {
     super(physics.world, profile)
+    this.origin = physics.origin
   }
 
   protected upAt(p: Vector3, out: Vector3): Vector3 {
@@ -44,6 +48,7 @@ export class SphereWalker extends KccWalker {
     if (heading) this.heading.set(heading.x, heading.y, heading.z)
     this.reprojectHeading()
     this.fallSpeed = 0
+    this.onSkin = false // a placement is not ground he was carried on
     this.velocity.set(0, 0, 0)
     this.syncOrientation()
   }

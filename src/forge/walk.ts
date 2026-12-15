@@ -26,7 +26,7 @@ import type { BenchPilot } from './pilot'
 const STEP_S = 1 / 60
 
 /** The hint line at the helm (L77; Shift up, C down as the parked draft's L77/L78 keys). */
-export const PILOT_HINT = 'E leave the helm · WASD thrust · Shift up · C down · F autopilot · mouse turn'
+export const PILOT_HINT = 'F leave the helm · WASD thrust · Shift up · C down · X autopilot · mouse turn'
 
 const AUTOPILOT_HINT = { off: '', hold: ' · autopilot: holding course', stop: ' · autopilot: stopping' } as const
 
@@ -335,9 +335,9 @@ export class BenchWalk {
     if (e.code === 'Tab') {
       e.preventDefault() // not the browser's focus walk
       if (!e.repeat) this.toggleView()
-    } else if (e.code === 'KeyE') {
+    } else if (e.code === 'KeyF') {
       if (!e.repeat) this.use()
-    } else if (e.code === 'KeyF' && this.pilot) {
+    } else if (e.code === 'KeyX' && this.pilot) {
       if (!e.repeat) this.pilot.toggleAutopilot() // L77: the helm's autopilot
     } else {
       this.keys.add(e.code)

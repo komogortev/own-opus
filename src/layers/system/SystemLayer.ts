@@ -29,6 +29,7 @@ import {
 } from 'three'
 import type { PlanetDescriptor } from '../../prefabs'
 import { SYSTEM_UNITS_PER_METRE, planetDescriptor, planetParams } from '@/universe/scale'
+import { systemReach, type SystemReach } from '@/universe/reach'
 import { UniverseFrames, planetSpinAngle, type StationSpec } from '@/universe/station'
 import { STATION_SOFTENING_M, stationMu } from '@/universe/stationGravity'
 import { stationDockingContract } from '@/universe/dockingContract'
@@ -113,7 +114,15 @@ export interface PlanetDetailReport extends BodyDetail {
 export class SystemLayer implements Layer {
   readonly params: LayerParams
   readonly scene = new Scene()
+  /** The render camera: what the layer is drawn from. */
   readonly camera: PerspectiveCamera
+  /**
+   * The gameplay eye proximity and streaming are measured from (PLAN S4 H4.5 / camera C5): the render camera unless a
+   * host splits them (the Playbox: its player's camera), so a shot that moves the render camera does not move the eye.
+   */
+  eye: PerspectiveCamera
+  /** The render reaches for this system (`universe/reach.ts`): the window pass's and the camera's far planes, the starfield shell. */
+  readonly reach: SystemReach
 
   private active = false
   private simTime = 0
@@ -147,7 +156,10 @@ export class SystemLayer implements Layer {
     const seg = this.params.detailBudget.sphereSegments
 
     // near/far span 9 orders of magnitude; only works with logarithmicDepthBuffer on the renderer.
-    this.camera = new PerspectiveCamera(60, opts.aspect ?? 16 / 9, 0.01, 1e7)
+    // from the station's planet: the window pass reaches the Sun, the orbit view the farthest planet (toy keeps its numbers)
+    this.reach = systemReach(this.star, opts.planets ?? PLANETS, opts.station?.parent, u)
+    this.camera = new PerspectiveCamera(60, opts.aspect ?? 16 / 9, 0.01, this.reach.systemFarU)
+    this.eye = this.camera
 
     this.scene.background = new Color(0x05060a)
     this.scene.add(new AmbientLight(0xffffff, 0.08))
@@ -354,7 +366,7 @@ export class SystemLayer implements Layer {
   /** Feeds the proximity signal; its band events drive the streamer (listener set in the constructor). */
   private updateDetail(dt: number): void {
     this.tracker.update(
-      { position: this.camera.position, fovDeg: this.camera.fov },
+      { position: this.eye.position, fovDeg: this.eye.fov },
       this.planets.map((p) => p.body),
       dt,
     )
@@ -419,11 +431,16 @@ export class SystemLayer implements Layer {
     return line
   }
 
-  /** Deterministic background stars on a far shell (one draw call). */
+  /**
+   * Deterministic background stars on a shell round the camera (one draw call). The shell moves to whichever camera
+   * draws it (orbit view, window pass, Playbox), so the camera is always inside the sky whatever the system's size; drawn
+   * first and with no depth, so every body covers it (2026-12-08: a fixed shell round the star left pseudo-real's home
+   * orbit outside it).
+   */
   private makeStarfield(count: number): Points {
     let s = 12345
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-    const R = 5e5
+    const R = this.reach.shellU
     const pts = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) {
       const zc = rnd() * 2 - 1
@@ -433,9 +450,16 @@ export class SystemLayer implements Layer {
     }
     const geo = new BufferGeometry()
     geo.setAttribute('position', new Float32BufferAttribute(pts, 3))
-    const stars = new Points(geo, new PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false }))
+    const stars = new Points(geo, new PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false, depthTest: false, depthWrite: false }))
     stars.name = 'starfield'
     stars.frustumCulled = false
+    stars.renderOrder = -1 // before the bodies: they draw over it
+    stars.matrixAutoUpdate = false
+    stars.matrixWorldAutoUpdate = false
+    stars.onBeforeRender = (_r, _s, camera) => {
+      // three computes modelView from matrixWorld after this hook: centre the shell on the camera drawing it
+      stars.matrixWorld.makeTranslation(camera.matrixWorld.elements[12], camera.matrixWorld.elements[13], camera.matrixWorld.elements[14])
+    }
     return stars
   }
 }

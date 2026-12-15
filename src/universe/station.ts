@@ -8,7 +8,7 @@
  * From 6 km planet-a (R 2 km) spans 2·asin(2/6) ≈ 39° of sky through the windows.
  */
 import { EARTH_G, PLANET_A, TOY_SPIN_PERIOD_S, TOY_STATION_ALTITUDE_M, type PlanetSpec } from './scale'
-import { circularPeriod, makePose, OrbitFrame, RootFrame, worldPose, type Attitude, type Frame, type Pose } from './frames'
+import { CarriedFrame, circularPeriod, makePose, OrbitFrame, RootFrame, SpinFrame, worldPose, type Attitude, type Frame, type Pose } from './frames'
 import type { KeplerOrbit } from '@/layers/system/orbit'
 import { Vector3 } from 'three'
 
@@ -85,8 +85,18 @@ export class UniverseFrames {
   readonly system: Frame = new RootFrame('system')
   readonly station: OrbitFrame | null = null
   private readonly byId = new Map<string, OrbitFrame>()
+  private readonly carriedById = new Map<string, CarriedFrame>()
+  private readonly bodyById = new Map<string, SpinFrame>()
+  private readonly specById = new Map<string, PlanetSpec>()
+
+  /** The planets the tree was built from, in profile order (PLAN S4 H4.6: the Tern's flight frame reads them). */
+  readonly planets: readonly PlanetSpec[]
+  /** Every body with a ground: the planets, then their moons (`systemBodies`; H4.6b: the Tern lands on each). */
+  readonly bodies: readonly PlanetSpec[]
 
   constructor(planets: readonly PlanetSpec[], station?: StationSpec) {
+    this.planets = planets
+    this.bodies = systemBodies(planets)
     for (const p of planets) this.addPlanet(p)
     if (station) {
       const parent = this.byId.get(station.parent.id) ?? this.addPlanet(station.parent)
@@ -96,6 +106,7 @@ export class UniverseFrames {
 
   private addPlanet(p: PlanetSpec): OrbitFrame {
     const f = new OrbitFrame(p.id, this.system, p.orbit, 'inertial')
+    this.specById.set(p.id, p)
     this.byId.set(p.id, f)
     if (p.moon) this.byId.set(p.moon.id, new OrbitFrame(p.moon.id, f, p.moon.orbit, 'inertial'))
     return f
@@ -106,13 +117,55 @@ export class UniverseFrames {
     return this.station?.id === id ? this.station : this.byId.get(id)
   }
 
-  /** World pose (star-centred metres) of a body or the station at universe time `t`. */
-  pose(id: string, t: number, out: Pose = makePose()): Pose {
-    const f = this.frame(id)
+  /** The carried frame `id` (a ship) under `parentId`; made on first ask, the same one after. */
+  carry(id: string, parentId: string): CarriedFrame {
+    const had = this.carriedById.get(id)
+    if (had) return had
+    if (id.endsWith(BODY_SUFFIX)) throw new Error(`"${id}": a carried frame may not take a turning frame's name`) // review of A0: it would shadow it
+    const parent = this.node(parentId) // a turning surface too (`<planet>:body`, review of A0)
+    const f = new CarriedFrame(id, parent)
+    this.carriedById.set(id, f)
+    return f
+  }
+
+  /**
+   * A planet's turning surface frame (PLAN shared-frame A0): under the planet's inertial frame, turned by
+   * `planetSpinAngle`; made on first ask, the same one after. Its id is `<planet>:body`.
+   */
+  body(planetId: string): SpinFrame {
+    const had = this.bodyById.get(planetId)
+    if (had) return had
+    const spec = this.specById.get(planetId)
+    const parent = this.byId.get(planetId)
+    if (!spec || !parent) throw new Error(`no planet "${planetId}" for a body frame (moons have no turning frame yet)`)
+    const f = new SpinFrame(`${planetId}${BODY_SUFFIX}`, parent, (t) => planetSpinAngle(spec, t))
+    this.bodyById.set(planetId, f)
+    return f
+  }
+
+  /** Any frame on the tree by id: a body, the station, a carried frame, or a planet's turning frame (`<planet>:body`). */
+  node(id: string): Frame {
+    const f = this.frame(id) ?? this.carriedById.get(id) ?? (id.endsWith(BODY_SUFFIX) ? this.body(id.slice(0, -BODY_SUFFIX.length)) : undefined)
     if (!f) throw new Error(`no frame "${id}"`)
-    return worldPose(f, t, out)
+    return f
+  }
+
+  /** World pose (star-centred metres) of a body, the station or a carried frame at universe time `t`. */
+  pose(id: string, t: number, out: Pose = makePose()): Pose {
+    return worldPose(this.node(id), t, out)
   }
 }
+
+/**
+ * Every body with a ground, in one order: the planets as the profile lists them, then their moons (H4.6b). A planet's
+ * index is the same in both lists, so its surface part keeps its key (`world/surfacePart.ts`).
+ */
+export function systemBodies(planets: readonly PlanetSpec[]): PlanetSpec[] {
+  return [...planets, ...planets.flatMap((p) => (p.moon ? [p.moon] : []))]
+}
+
+/** A planet's turning frame's id is the planet's with this suffix (`UniverseFrames.body`). */
+export const BODY_SUFFIX = ':body'
 
 const Y_AXIS = new Vector3(0, 1, 0)
 const scratchPose = makePose()

@@ -288,9 +288,13 @@ describe('host — review findings (2026-12-07), each failed before its fix', ()
 })
 
 describe('the contract module is dependency-free', () => {
-  it('contract.ts imports nothing (no three, no world, no game): anything can name an experience without loading one', () => {
-    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'contract.ts'), 'utf8')
-    expect(ts.preProcessFile(src, true, true).importedFiles.map((f) => f.fileName)).toEqual([])
+  it('contract.ts imports only the item core, which imports nothing (no three, no world, no game): anything can name an experience without loading one', () => {
+    const here = dirname(fileURLToPath(import.meta.url))
+    const src = readFileSync(join(here, 'contract.ts'), 'utf8')
+    // inventory I2 (2026-12-08): the save carries items; their types and `moveItem` are the one import
+    expect(ts.preProcessFile(src, true, true).importedFiles.map((f) => f.fileName)).toEqual(['@/inventory/items'])
+    const items = readFileSync(join(here, '..', 'inventory', 'items.ts'), 'utf8')
+    expect(ts.preProcessFile(items, true, true).importedFiles.map((f) => f.fileName)).toEqual([])
   })
 
   it('known positive: the same read names an import when there is one', () => {

@@ -7,6 +7,7 @@
  * Wow and flutter: two slow LFOs summed onto every voice's `detune` (cents). Hiss: looped white noise through a
  * high-pass, faded in while the tape runs. Parameters: `CASSETTE_CHARACTER` [proposal]; the owner's ear decides.
  */
+import { worldPause } from '@/universe/pause'
 import { CASSETTE_CHARACTER, type CassetteAudio, type CassetteCharacter } from './cassette'
 
 const midiHz = (p: number) => 440 * 2 ** ((p - 69) / 12)
@@ -16,6 +17,7 @@ interface Voice { osc: OscillatorNode; env: GainNode; start: number; until: numb
 export function createCassetteAudio(character: CassetteCharacter = CASSETTE_CHARACTER): CassetteAudio {
   const c = character
   const ctx = new AudioContext()
+  const unhold = worldPause.holdAudio(ctx) // pause world: the sound stands with the world
   void ctx.resume()
 
   const master = ctx.createGain()
@@ -135,6 +137,7 @@ export function createCassetteAudio(character: CassetteCharacter = CASSETTE_CHAR
       hissSrc.stop()
       voices.clear()
       liveVoices.clear()
+      unhold()
       void ctx.close()
     },
   }

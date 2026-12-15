@@ -5,11 +5,21 @@ import { seedLandingUnderGame } from './firstEntry'
 
 // `/` is the landing page; the global menu is an overlay inside /game
 // (GameView → GlobalMenu), opened by its button or Escape.
+const landing = () => import('@/views/LandingView.vue')
+
 export const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'landing',
-    component: () => import('@/views/LandingView.vue'),
+    component: landing,
+  },
+  // The Mozart game's own entry (owner 2026-12-10, "Yes, add /opus"; publishing option A of 2026-12-07 in
+  // `docs/plans/world-hub-experiences.md`). Same landing as `/` until H1 step 3 makes `/` the hub; then `/opus` keeps
+  // the Mozart game, so links made now survive the switch.
+  {
+    path: '/opus',
+    name: 'opus',
+    component: landing,
   },
   {
     path: '/game',

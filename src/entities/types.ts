@@ -37,7 +37,8 @@ export type KitPrimitive =
 export const KIT_KINDS = ['lathe', 'ring', 'extrude', 'cap'] as const
 
 /** Closed list (Spec B §3.2). A new variant is a code change in the builder, never a free string. */
-export const SHADER_VARIANTS = ['toon', 'glass', 'unlit'] as const
+/** `gloss`: lit with a specular highlight (Phong), for surfaces that glint toward the star (solar cells, owner 2026-12-08). */
+export const SHADER_VARIANTS = ['toon', 'glass', 'unlit', 'gloss'] as const
 export type ShaderVariant = (typeof SHADER_VARIANTS)[number]
 
 export interface Part {

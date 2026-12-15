@@ -37,7 +37,7 @@ export class StationPhysics {
     for (const b of boxes) {
       if (!b.collide || (opts.include && !opts.include(b))) continue
       const desc = RAPIER.ColliderDesc.cuboid(b.half[0], b.half[1], b.half[2]).setTranslation(b.center[0], b.center[1], b.center[2])
-      if (b.rotX || b.rotY) desc.setRotation(boxQuat(b))
+      if (b.rotX || b.rotY || b.quat) desc.setRotation(boxQuat(b))
       const col = this.world.createCollider(desc, body)
       if (b.kind === 'glass' || b.kind === 'xray') this.glass.add(col.handle)
       n++

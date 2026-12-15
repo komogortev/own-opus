@@ -15,14 +15,17 @@
  * only the camera's controls, the hull stop and its share of the canvas; the station scene that shows it keeps stepping
  * the station and the clock underneath.
  */
+import { arTier2 } from '@/ui/arView'
 import { DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Vector2, Vector3 } from 'three'
 import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js'
 import { EntityWorld, createPalette } from '@/entities'
 import { coreOutline, exteriorDefs, exteriorPlacements } from '@/entities/defs/stationExterior'
+import { mountTernBerth, ternBerthPose, ternNode, type TernNode } from '@/station/ternBerth'
+import { heightLine } from '@/vehicles/heightReadout'
 import { LATHE_YAW, SIDES } from '@/universe/stationShape'
 import { EXTERIOR_RAMP_STEPS, PALETTE, createToonRamp } from '@/render/palette'
 import { EXTERIOR_LOOK } from './StationExterior'
-import { DECK_SECTION_MID_M, HULL_GAP_M, clampToHull, interiorToExterior } from './orbitFocus'
+import { DECK_SECTION_MID_M, HULL_GAP_M, clampToHull, focusTarget, interiorToExterior, refocus } from './orbitFocus'
 import type { SystemLayer } from '@/layers/system/SystemLayer'
 import { systemPart } from '@/world/parts'
 import { GroundTrack } from '@/layers/system/groundTrack'
@@ -42,6 +45,21 @@ export const zenithLocal = (spec: Pick<StationSpec, 'attitude' | 'capTiltDeg'>):
  * carried, never reset to the zenith: the free tumble (owner 2026-12-08) keeps whatever roll the player turned to,
  * while the station's own turn does not drift the view.
  */
+/** Off the berth by more than this, the orbit view tags the Tern with her height (H4.4 cue 3), m. */
+export const TERN_TAG_OFF_BERTH_M = 50
+
+/**
+ * The orbit view's tag on the Tern (owner, after flying the descent: "perhaps same orbit ui as station?"): her height over
+ * the ground while the helm flies her off the berth; null (no tag) at the berth or with no one flying her over a ground.
+ */
+export function ternTagText(node: TernNode): string | null {
+  if (!node.height) return null
+  const b = ternBerthPose().position
+  const p = node.frame.local.position
+  if (Math.hypot(p.x - b[0], p.y - b[1], p.z - b[2]) <= TERN_TAG_OFF_BERTH_M) return null
+  return `Tern · ${heightLine(node.height(), node.grounded ?? false)}`
+}
+
 export function carryWithStation(
   cam: { position: Vector3; up: Vector3 },
   target: Vector3,
@@ -69,6 +87,8 @@ interface Hull {
   body: Scene
   /** The unseen core outline the hull stop casts against. */
   coreHull: Mesh
+  /** Each frame: the Tern where her node on the frame tree says, her sails as the station's Tern has them. */
+  followTern(): void
 }
 
 /** The one-station exterior in the system layer's scene: the frame's attitude (Q118: cap to the planet), the decks' origin on the orbit. */
@@ -88,6 +108,15 @@ function hullPart(world: WorldRuntime, layer: SystemLayer, stationId: string): P
       layer.scene.add(hull)
       const entities = new EntityWorld({ scene: body, palette: createPalette({ slots: PALETTE, ramp }), defs: exteriorDefs(), look: EXTERIOR_LOOK })
       entities.build(exteriorPlacements('exterior'))
+      // the Tern (owner 2026-12-08: "place it in the world"), in the same station metres; she takes her place from her
+      // node on the world's frame tree, which the station's live Tern writes (owner 2026-12-08: "Yes, frame tree")
+      const tern = mountTernBerth(body, ramp)
+      const node = ternNode(layer.frames, stationId)
+      const followTern = () => {
+        tern.followNode(node.frame)
+        tern.framePoses(undefined, node.clock)
+        tern.setGrounded(node.grounded ?? false) // her boards as the live Tern has them (H4.4)
+      }
       // The hull stop's target: the core's outline as an unseen lathe (the ring, spokes and docks stand at deck height
       // round it, and the batched exterior cannot be hit part by part; a stop on them held him ~300 m out).
       const coreHull = new Mesh(new LatheGeometry(coreOutline().map(([r, y]) => new Vector2(r, y)), SIDES), new MeshBasicMaterial({ side: DoubleSide }))
@@ -98,13 +127,14 @@ function hullPart(world: WorldRuntime, layer: SystemLayer, stationId: string): P
       const unride = layer.ride(hull, stationId)
       const dispose = () => {
         unride()
+        tern.dispose()
         entities.dispose()
         coreHull.geometry.dispose()
         ;(coreHull.material as MeshBasicMaterial).dispose()
         hull.removeFromParent()
         ramp.dispose()
       }
-      return { hull, body, coreHull, dispose }
+      return { hull, body, coreHull, followTern, dispose }
     },
     (h) => h.dispose(),
     world.profileStamp(),
@@ -115,18 +145,18 @@ function hullPart(world: WorldRuntime, layer: SystemLayer, stationId: string): P
  * The orbit view (owner 2026-12-05: "Only orbital view around the station"), centred on his place in the core (Q103)
  * when `focusM` is given, else on the deck section's middle.
  */
-export const createOrbitView: OrbitViewFactory = async (world, container, focusM): Promise<OrbitView> => {
+export const createOrbitView: OrbitViewFactory = async (world, container, focusM, focusNow): Promise<OrbitView> => {
   const offs: (() => void)[] = []
   const profile = await world.profile()
   const layer = await systemPart(world)
   layer.enter({ simTime: world.clock.t, camera: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] } })
   offs.push(() => void layer.exit())
   const u = layer.params.unitsPerMetre
-  const { hull, coreHull } = await hullPart(world, layer, profile.station.id)
+  const { hull, coreHull, followTern } = await hullPart(world, layer, profile.station.id)
   const renderer = world.renderer('space')
   const canvas = renderer.domElement
 
-  // The ground track on the planet (owner 2026-12-05: the NASA-map wave), turning with the ground; G toggles it.
+  // The ground track on the planet (owner 2026-12-05: the NASA-map wave), turning with the ground; the AR switch shows it.
   const track = new GroundTrack({
     station: profile.station,
     stationFrame: layer.frames.frame(profile.station.id)!,
@@ -136,11 +166,8 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
   layer.scene.getObjectByName(profile.station.parent.id)?.add(track.group)
   track.update(world.clock.t)
   offs.push(() => track.dispose())
-  const onKey = (e: KeyboardEvent) => {
-    if (e.code === 'KeyG' && !e.repeat) track.visible = !track.visible
-  }
-  window.addEventListener('keydown', onKey)
-  offs.push(() => window.removeEventListener('keydown', onKey))
+  // a tier-2 element (readouts F5 a, R4): the AR switch (Z) shows and hides it with the rest; G's own toggle folded in
+  offs.push(arTier2(track))
 
   // The orbit's centre on the hull: his place (Q103), or the deck section's middle.
   const focus = new Vector3()
@@ -168,7 +195,7 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
   controls.dynamicDampingFactor = 0.15
   controls.keys = ['', '', ''] // no held key switches the drag (its A/S/D defaults would catch WASD)
   controls.minDistance = 0.5 * u // the hull stop holds him outside the wall
-  camera.far = 1e7 // the station's window pass narrows it while he is inside
+  camera.far = layer.reach.systemFarU // the system's own reach (`universe/reach.ts`); the window pass sets its own while he is inside
   camera.near = 0.1 * u // 0.1 m: the windows up close (the layer's 2.5 m would cut them); the log depth keeps the far range
   camera.updateProjectionMatrix()
   // out to the planet, and to the Moon's far side (Q100) so planet, Moon and station fit one view
@@ -207,16 +234,35 @@ export const createOrbitView: OrbitViewFactory = async (world, container, focusM
     if (keep !== d) camera.position.copy(controls.target).addScaledVector(dir, keep)
   }
 
+  // the Tern's height tag (H4.4 cue 3): a line over the view while she is flown off the berth
+  const node = ternNode(layer.frames, profile.station.id)
+  const tag = typeof document !== 'undefined' ? document.createElement('div') : null
+  if (tag) {
+    tag.className = 'tern-height-tag'
+    tag.style.cssText = 'position:absolute;left:50%;top:12px;transform:translateX(-50%);padding:4px 10px;border-radius:4px;background:rgba(0,0,0,0.55);color:#e8f4ff;font:14px/1.3 system-ui,sans-serif;pointer-events:none;z-index:5;display:none'
+    container.appendChild(tag)
+    offs.push(() => tag.remove())
+  }
+
   const pBefore = new Vector3()
   const qBefore = new Quaternion()
+  const next = new Vector3()
   return {
     frame(dtFrame: number) {
       // the station's place and turn before this frame's step (the camera sits as this frame's drag and pan left it) ...
       pBefore.copy(hull.position)
       qBefore.copy(hull.quaternion)
       layer.tick(dtFrame) // reads the world's clock (stepped by the station's fixed steps); places the hull; streams detail
+      followTern()
+      if (tag) {
+        const text = ternTagText(node)
+        tag.style.display = text ? 'block' : 'none'
+        if (text && tag.textContent !== text) tag.textContent = text
+      }
       // ... and the camera carried with it, up included
       carryWithStation(camera, controls.target, pBefore, qBefore, hull.position, hull.quaternion)
+      // on what he drives now (owner 2026-12-13: "lock tab/outside view to whatever is driven atm")
+      if (focusNow) refocus(controls.target, camera.position, focusTarget(focusNow(), u, hull.position, hull.quaternion, next))
       track.update(world.clock.t)
       controls.update()
       hull.updateMatrixWorld(true) // the raycast must see this frame's hull, not the last render's

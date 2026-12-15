@@ -20,7 +20,58 @@ describe('KeyBindings', () => {
     for (const k of keys) expect(RESERVED_KEYS.has(k)).toBe(false)
     expect(QWERTY_TWO_OCTAVES[b.get('melody')]).toBeUndefined()
     expect(b.action('w')).toBe('forward')
-    expect(b.action('z')).toBeUndefined()
+    expect(b.action('j')).toBeUndefined()
+  })
+
+  it('interact is F (owner 2026-12-08: "move interact to f"); E is free; crowd speed has no key (menu only)', () => {
+    const b = new KeyBindings()
+    expect(b.get('interact')).toBe('f')
+    expect(b.action('f')).toBe('interact')
+    expect(b.action('e')).toBeUndefined()
+    expect(ACTIONS.map((a) => a.id as string)).not.toContain('crowdSpeed')
+  })
+
+  it('a stored map naming the retired crowdSpeed keeps its other overrides (known negative: an unknown id drops the map)', () => {
+    const s = memory({ [STORAGE_KEY]: JSON.stringify({ crowdSpeed: 'q', meditate: 'g' }) })
+    expect(new KeyBindings(s).get('meditate')).toBe('g')
+    const bad = memory({ [STORAGE_KEY]: JSON.stringify({ nonsense: 'q', meditate: 'g' }) })
+    expect(new KeyBindings(bad).get('meditate')).toBe('m')
+  })
+
+  it('a map saved before the AR key, with Z given to another action, is kept; the AR switch takes a free letter', () => {
+    const s = memory({ [STORAGE_KEY]: JSON.stringify({ tour: 'z', meditate: 'g' }) })
+    const b = new KeyBindings(s)
+    expect(b.get('tour')).toBe('z') // KNOWN POSITIVE (the first R1 build): the duplicate dropped the map, tour back on T
+    expect(b.get('meditate')).toBe('g')
+    expect(b.get('arView')).toBe('b')
+    expect(new Set(Object.values(b.all())).size).toBe(ACTIONS.length)
+  })
+
+  it('P pauses the world; the cassette has no play key of its own (owner 2026-12-14: "cassette should interact normally through f")', () => {
+    const b = new KeyBindings()
+    expect(b.action('p')).toBe('pause') // KNOWN POSITIVE (before pause world): P was the cassette's play / stop
+    expect(ACTIONS.map((a) => a.id as string)).not.toContain('cassettePlay')
+    expect(b.get('cassetteRewind')).toBe('r')
+  })
+
+  it('a map saved with the cassette on its own key keeps its other overrides, and pause takes P; with P given away, a free letter', () => {
+    const s = memory({ [STORAGE_KEY]: JSON.stringify({ cassettePlay: 'o', meditate: 'g' }) })
+    const b = new KeyBindings(s)
+    expect(b.get('meditate')).toBe('g')
+    expect(b.get('pause')).toBe('p')
+    const t = new KeyBindings(memory({ [STORAGE_KEY]: JSON.stringify({ tour: 'p' }) }))
+    expect(t.get('tour')).toBe('p')
+    expect(t.get('pause')).not.toBe('p')
+    expect(QWERTY_TWO_OCTAVES[t.get('pause')]).toBeUndefined() // KNOWN POSITIVE (first build): the first free letter, b, a note key
+    expect(new Set(Object.values(t.all())).size).toBe(ACTIONS.length)
+  })
+
+  it('the pause may not go on a melody note key (the shell would take the note from the open keyboard)', () => {
+    const b = new KeyBindings(memory())
+    expect(b.set('pause', 'b').ok).toBe(false)
+    expect(b.set('pause', 'o').ok).toBe(true)
+    expect(b.set('jump', 'o')).toEqual({ ok: true, swapped: 'pause' }) // the pause takes Space: no note
+    expect(b.get('pause')).toBe(' ')
   })
 
   it('rebinds, persists only the overrides, and a fresh instance reads them back', () => {

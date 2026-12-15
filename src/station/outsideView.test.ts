@@ -4,11 +4,11 @@
  * pass hides the hull from inside and clips at 20 m, the interior's far plane is 400 m.
  */
 import { describe, expect, it } from 'vitest'
-import { Vector3 } from 'three'
+import { Box3, PerspectiveCamera, Sphere, Vector3, type WebGLRenderer } from 'three'
 import { SOLAR, WING_LEN } from '@/entities/defs/stationExterior'
 import { RING } from '@/universe/stationShape'
 import { BAY_SEGMENTS, PASSAGE, passagePoint, segmentBearing } from './passages'
-import { OUTSIDE_FAR, OUTSIDE_NEAR, outsideDefs, outsidePlacements, outsideVisibleAt } from './outsideView'
+import { OUTSIDE_FAR, OUTSIDE_NEAR, OutsideView, PORT3_SET, outsideDefs, outsidePlacements, outsideVisibleAt } from './outsideView'
 import { exteriorDefs } from '@/entities/defs/stationExterior'
 
 /** Nearest and farthest wing point from an eye 1.6 m over the floor, 0.6 m inside bay k's window, m. */
@@ -49,11 +49,94 @@ describe('outside pass: the bays see the wings', () => {
     expect(outsideVisibleAt(6.5, -60)).toBe(false)
   })
 
-  it('the ring module loses only its window slot and dashes here (they would blank the rooms’ glass from inside)', () => {
+  it('the ring module loses only its window slot and mullions here (they would blank the rooms’ glass from inside)', () => {
     const names = (ds: ReturnType<typeof exteriorDefs>) => ds.find((d) => d.def === 'ext.ring.segment')!.parts.map((p) => p.name)
     const all = names(exteriorDefs())
     const here = names(outsideDefs())
-    expect(all.filter((n) => /^(slot|dash)/.test(n)).length).toBe(18) // known positive: the full def has them
-    expect(all.filter((n) => !here.includes(n)).sort()).toEqual(all.filter((n) => /^(slot|dash)/.test(n)).sort())
+    expect(all.filter((n) => /^(slot|mullion)/.test(n)).length).toBe(2 + 2 * 7) // a slot and 7 mullions (the quilt's seams) a face // known positive: the full def has them
+    expect(all.filter((n) => !here.includes(n)).sort()).toEqual(all.filter((n) => /^(slot|mullion)/.test(n)).sort())
+  })
+})
+
+describe('dock 3’s port plate opens with its hatch (owner 2026-12-08: "can see doors open but that black panel doesnt let me in")', () => {
+  it('APort leaves dock 3 for its own set, placed where dock 3 is; the other docks keep theirs', () => {
+    const defs = outsideDefs()
+    expect(defs.find((d) => d.def === 'ext.dock.3')!.parts.some((p) => p.name === 'APort')).toBe(false)
+    expect(defs.find((d) => d.def === 'ext.dock.3.port')!.parts.map((p) => p.name)).toEqual(['APort'])
+    expect(defs.find((d) => d.def === 'ext.dock.1')!.parts.some((p) => p.name === 'APort')).toBe(true) // known negative
+    const port = outsidePlacements().find((p) => p.set === PORT3_SET)!
+    const dock3 = outsidePlacements().find((p) => p.def === 'ext.dock.3')!
+    expect([port.at, port.yaw]).toEqual([dock3.at, dock3.yaw])
+  })
+
+  it('setPort3Open hides it; shutting shows it again', () => {
+    const view = new OutsideView()
+    const meshes = () => {
+      const out: boolean[] = []
+      view.scene.traverse((o) => void (o.name.includes('outside:port-3') && out.push(o.visible)))
+      return out
+    }
+    expect(meshes().length).toBeGreaterThan(0)
+    expect(meshes().every(Boolean)).toBe(true) // known positive: drawn while shut
+    view.setPort3Open(true)
+    expect(meshes().some(Boolean)).toBe(false)
+    view.setPort3Open(false)
+    expect(meshes().every(Boolean)).toBe(true)
+    view.dispose()
+  })
+})
+
+
+describe('from the Tern’s helm, far out, the station stays drawn (owner 2026-12-12 at 7382db1: "station got consumed by earth when i left the dock")', () => {
+  /** The station's parts (the Tern left out: she is near the camera) as one bounding sphere, station metres. */
+  const stationSphere = (view: OutsideView) => {
+    const box = new Box3()
+    for (const c of view.scene.children) if (c.name !== 'tern-berth' && !(c as { isLight?: boolean }).isLight) box.expandByObject(c)
+    return box.getBoundingSphere(new Sphere())
+  }
+  const renderer = { clearDepth() {}, render() {} } as unknown as WebGLRenderer
+  /** The chase eye `d` m out along the dock's side, looking back at the station's centre. */
+  const eyeAt = (d: number) => {
+    const eye = new PerspectiveCamera(65, 16 / 9, 0.05, 400)
+    eye.position.set(d, 30, -350) // dock 3 sits at z ≈ −348 (the berth); she flew out along +x
+    eye.lookAt(0, 0, 0)
+    eye.updateMatrixWorld()
+    return eye
+  }
+  const DISTANCES = [500, 3_000, 12_000, 34_000]
+  /** Is all of the station inside the pass's depth range from this eye, and the near plane short of her (chase ≥ 131 m)? */
+  const drawn = (view: OutsideView, eye: PerspectiveCamera, s: Sphere) => {
+    const c = view.camera
+    const far = eye.position.distanceTo(s.center) + s.radius
+    return { far, camFar: c.far, camNear: c.near, ok: far < c.far && c.near < 0.25 * 131 && c.far / c.near <= OUTSIDE_FAR / OUTSIDE_NEAR + 1e-9 }
+  }
+
+  it('KNOWN POSITIVE: a fixed 2.5 km far plane loses the station from 3 km out', () => {
+    const view = new OutsideView()
+    const s = stationSphere(view)
+    expect(s.radius).toBeGreaterThan(100)
+    expect(eyeAt(3_000).position.distanceTo(s.center) + s.radius).toBeGreaterThan(OUTSIDE_FAR)
+    view.dispose()
+  })
+
+  it('from 0.5 to 34 km out the whole station lies inside the depth range; precision (far / near) kept; near short of her', () => {
+    const view = new OutsideView()
+    const s = stationSphere(view)
+    const rows = DISTANCES.map((d) => {
+      const eye = eyeAt(d)
+      expect(view.render(renderer, eye, new Vector3(0, 1, 0))).toBe(true)
+      return { d, ...drawn(view, eye, s) }
+    })
+    console.info(`[helm far] station radius ${s.radius.toFixed(0)} m; ` + rows.map((r) => `${r.d} m: station to ${r.far.toFixed(0)} m, pass ${r.camNear.toFixed(2)}–${r.camFar.toFixed(0)} m`).join('; '))
+    for (const r of rows) expect(r.ok, `${r.d} m`).toBe(true)
+    view.dispose()
+  })
+
+  it('walking the station (eye within 1.25 km of its centre) keeps today’s range: near 1 m, far 2.5 km', () => {
+    const view = new OutsideView()
+    const eye = eyeAt(500)
+    view.render(renderer, eye, new Vector3(0, 1, 0))
+    expect([view.camera.near, view.camera.far]).toEqual([OUTSIDE_NEAR, OUTSIDE_FAR])
+    view.dispose()
   })
 })

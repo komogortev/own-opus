@@ -21,8 +21,11 @@ import { speedCapFor, type SpeedCapParams } from './shipPhysics'
 export const TERN_FOLD_SET = 'sails'
 export const TERN_FOLDED = 'folded'
 export const TERN_RAISED = 'raised'
-/** Manoeuvring top speed with the sails folded, m/s [proposal]. */
-export const TERN_SLOW_MS = 5
+/**
+ * Manoeuvring top speed with the sails folded, m/s: 5 [proposal] × 1.5 (owner 2026-12-13, flying H4.6: "increase the
+ * max speed without sails by half"), then 10 (owner 2026-12-13: "increase base speed to 10"). Under it the altitude cap still binds near the ground (0.4 × altitude, 2 m/s floor).
+ */
+export const TERN_SLOW_MS = 10
 /** The seat that is the helm (rev 47 `YACHT_TERN_DRAFT_SEATS`). */
 export const TERN_HELM_SEAT = 'pilotBed'
 

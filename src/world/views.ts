@@ -18,8 +18,12 @@ export interface OrbitView {
   dispose(): void
 }
 
-/** Makes the orbit view in a container; `focusM` is his feet in interior metres (the orbit centres on his place). */
-export type OrbitViewFactory = (world: WorldRuntime, container: HTMLElement, focusM?: readonly [number, number, number]) => Promise<OrbitView>
+/**
+ * Makes the orbit view in a container; `focusM` is his feet in interior metres (the orbit centres on his place). With
+ * `focusNow` the centre follows what he drives each frame (owner 2026-12-13: "lock tab/outside view to whatever is
+ * driven atm": the Tern at her helm, him on foot).
+ */
+export type OrbitViewFactory = (world: WorldRuntime, container: HTMLElement, focusM?: readonly [number, number, number], focusNow?: () => readonly [number, number, number]) => Promise<OrbitView>
 
 /** A mounted scene that shows several views of one composition. */
 export interface ViewSwitchable {

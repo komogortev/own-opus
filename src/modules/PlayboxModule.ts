@@ -9,7 +9,8 @@
  * Every resource goes through `SceneModule.track()`, so the scene-switch leak check counts it.
  * S3 (surface) and S4 (handover) add layers here instead of adding menu scenes.
  */
-import { Vector3, type WebGLRenderer } from 'three'
+import { worldPause } from '@/universe/pause'
+import { PerspectiveCamera, Vector3, type WebGLRenderer } from 'three'
 import type { EngineContext, ShellContext } from '@/vendor/engine-core'
 import { SceneModule, resourceLedger, type ResourceLedger } from '@/scenes/SceneModule'
 import type { SceneAction, SceneActionProvider } from '@/scenes/actions'
@@ -27,10 +28,9 @@ export const FIXED_DT = 1 / 60
 const MAX_STEPS_PER_FRAME = 5
 const FRAME_WINDOW = 600
 const HUD_EVERY_MS = 200
-/** The system layer camera's own fov, near and far (layer units), which the station's views change while they show it. */
+/** The system layer camera's own fov and near (layer units; its far is the layer's `reach`), which the station's views change while they show it. */
 const SYSTEM_FOV = 60
 const SYSTEM_NEAR = 0.01
-const SYSTEM_FAR = 1e7
 const OVERVIEW: { pos: [number, number, number]; look: [number, number, number] } = {
   pos: [0, 350, 1300],
   look: [0, 0, 0],
@@ -141,12 +141,19 @@ export class PlayboxModule extends SceneModule implements SceneActionProvider {
     // The station's window pass and the orbit view set their own lens on this camera: the Playbox's is the layer's.
     camera.userData.baseFov = SYSTEM_FOV // the lens; `fitCamera` widens it in portrait
     camera.near = SYSTEM_NEAR
-    camera.far = SYSTEM_FAR
+    camera.far = layer.reach.systemFarU // from the system's size (`universe/reach.ts`)
+    // PLAN S4 H4.5 / camera C5: the player drives a gameplay camera, the eye proximity and streaming read; the render
+    // camera takes its pose each frame (the base shot; a later shot overrides only the render camera)
+    const eye = new PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far)
+    eye.userData.baseFov = SYSTEM_FOV
+    layer.eye = eye
+    this.track('eye', () => void (layer.eye = layer.camera))
     this.track('renderer', world.attach('space', container, (w, h) => {
       fitCamera(camera, w, h)
+      fitCamera(eye, w, h)
     }))
 
-    const player = new Player(layer.camera, canvas, 1)
+    const player = new Player(eye, canvas, 1)
     this.player = player
     player.useAltitudeSpeed(() => layer.attractors(), layer.params.unitsPerMetre)
     this.track('player', () => player.dispose())
@@ -162,11 +169,11 @@ export class PlayboxModule extends SceneModule implements SceneActionProvider {
     const home = layer.attractors().find((a) => a.id === 'planet-a')!
     const r0 = home.radius * 3
     ship.place(new Vector3(0, 0, r0).add(home.position), new Vector3(circularSpeed(home.mu, r0), 0, 0))
-    layer.camera.position.copy(ship.worldPosition)
-    layer.camera.lookAt(home.position)
+    eye.position.copy(ship.worldPosition)
+    eye.lookAt(home.position)
     player.controller.syncAnglesFromCamera()
     player.board(ship)
-    ship.snapOrientation(layer.camera.quaternion)
+    ship.snapOrientation(eye.quaternion)
 
     const hud = document.createElement('div')
     hud.style.cssText =
@@ -310,7 +317,7 @@ export class PlayboxModule extends SceneModule implements SceneActionProvider {
       // Bodies first, so a ship locked to a planet (and the camera riding it) uses this step's
       // planet position; the camera's detail tracker then reads last step's eye (one-step lag).
       // The Playbox's ×10 and pause are a dev pace on the world's clock, on top of Settings → Time (S5).
-      if (!this.paused) this.world?.clock.step(FIXED_DT * this.timeScale)
+      if (!this.paused && !worldPause.paused) this.world?.clock.step(FIXED_DT * this.timeScale) // P (pause world) stops its clock too
       layer.tick(FIXED_DT)
       player.update(FIXED_DT)
       if (!player.aboard) this.ship?.update(FIXED_DT)
@@ -318,6 +325,10 @@ export class PlayboxModule extends SceneModule implements SceneActionProvider {
       steps++
     }
     if (steps === MAX_STEPS_PER_FRAME) this.acc = 0
+    // the base shot: the render camera where the gameplay eye is (C5)
+    layer.camera.position.copy(player.camera.position)
+    layer.camera.quaternion.copy(player.camera.quaternion)
+    layer.camera.updateMatrixWorld()
     renderer.render(layer.scene, layer.camera)
     const work = performance.now() - t0
 

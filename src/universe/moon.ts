@@ -10,7 +10,9 @@
  *  - lap: physical round the planet (μ = g·R², as the station's), real eccentricity and inclination; tidally locked;
  *  - look: grey highlands, dark maria below its "sea level" (the `moon` colour preset); real surface gravity.
  * Re-entry for the true distance (Q100): a trip between planets becomes play.
- * Visual only so far: the system layer draws and streams it, but it is no attractor (a ship does not feel it).
+ * H4.6b (owner 2026-12-14: "Laplace radius", "Yes, inside its SOI"): its SOI is the Laplace radius round its planet
+ * (`parentMu`), and the Tern's flight frame (`stationInSystem`) takes it as an attractor: she locks to it and feels it
+ * inside its SOI. The system layer's own `attractors()` still leaves it out (the Playbox ship, the calibration rigs).
  */
 import type { PlanetSpec } from './scale'
 import { circularPeriod } from './frames'
@@ -35,7 +37,9 @@ export function moonFor(parent: PlanetSpec, stationOrbitM: number): PlanetSpec {
     radiusM,
     surfaceGravity: parent.surfaceGravity * (SOLAR.moon.gravity / SOLAR.earth.gravity),
     relief: parent.relief,
-    soiFactor: 1,
+    soiFactor: 1, // unused: `parentMu` makes its SOI the Laplace radius (H4.6b)
+    parentMu: parent.surfaceGravity * parent.radiusM * parent.radiusM,
+    airless: true, // no haze over its ground; its dark lowland plains (the maria) are ground, not sea (H4.6b)
     colour: parent.colour,
     palette: 'moon',
     orbit: { semiMajorAxis: a, eccentricity: SOLAR.moon.eccentricity, period, phase: 2.4, inclination: SOLAR.moon.inclinationDeg * DEG },
