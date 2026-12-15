@@ -529,6 +529,9 @@ export const PALETTE = {
   'hud.path': 0xc4b5fd,
   // her ground track (with R5): the point under her over that lap, on the turning ground (unlit line) [proposal]
   'hud.groundTrack': 0xe9d5ff,
+  // the Tern's thruster jets (owner 2026-12-14): the flame at a firing nozzle, and its fading exhaust puffs (unlit) [proposal]
+  'yacht.jet': 0x9ad8ff,
+  'yacht.exhaust': 0xdbeafe,
   // reserved (P2): no part uses it yet
   [ACCENT]: 0xf59e0b,
 } as const satisfies Readonly<Record<string, number>>
