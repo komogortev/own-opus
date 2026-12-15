@@ -1,14 +1,17 @@
 /** Readouts R5's mount: the line rides the body's group in the star frame's axes, AR and the ground hide it, the orbit view's stale frame clears it. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Group, PerspectiveCamera, Scene, Vector3 } from 'three'
+import { Group, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three'
 import type { BenchPilot } from '@/forge/pilot'
 import type { StationLayer } from '@/station/StationLayer'
 import { arView } from '@/ui/arView'
+import { planetSpinAngle } from '@/universe/station'
 import { circularSpeed } from '@/vehicles/shipPhysics'
 import { STALE_MS } from './flightMarkersMount'
 import { PATH_EVERY_MS, mountHelmOrbitLine } from './orbitLineMount'
 
 const U = 1 / 250
+/** The layer's clock, s: a quarter of the stub planet's day, so its spin shows. */
+const SIM_T = 21_600
 
 function rig() {
   const scene = new Scene()
@@ -19,8 +22,8 @@ function rig() {
   scene.add(planet)
   const beforeOutside = new Set<(dt: number, eye: PerspectiveCamera) => void>()
   // a frame tree with the station far away from her (its reach never catches her) and the planet at the origin
-  const frames = { pose: (id: string, _t: number, out: { position: Vector3 }) => (out.position.set(id === 'station' ? 1e9 : 0, 0, 0), out) }
-  const layer = { beforeOutside, system: { scene, frames, params: { unitsPerMetre: U } }, spec: { id: 'station' }, simTime: 0 } as unknown as StationLayer
+  const frames = { pose: (id: string, _t: number, out: { position: Vector3 }) => (out.position.set(id === 'station' ? 1e9 : 0, 0, 0), out), bodies: [{ id: 'planet-a', radiusM: 64_000, relief: 0.01, rotationPeriodS: 86_400 }] }
+  const layer = { beforeOutside, system: { scene, frames, params: { unitsPerMetre: U } }, spec: { id: 'station' }, simTime: SIM_T } as unknown as StationLayer
   const mu = 3.986e8
   const rel = new Vector3(70_000, 0, 0)
   const ship = { frame: { id: 'planet-a', mu, radius: 64_000, surfaceRadius: 64_500, soiRadius: 4e6 }, rel, vel: new Vector3(0, 0, -circularSpeed(mu, 70_000)), orbitRadius: NaN, settled: false, accel: 25_000, reference: null }
@@ -120,5 +123,34 @@ describe('R5 her orbit line at the helm', () => {
     vi.advanceTimersByTime(STALE_MS)
     expect(r.holder()!.visible).toBe(false)
     r.dispose()
+  })
+
+  it('her ground track: on her body\'s group, turning with it (no turn undone), under her first point; AR off hides it with the line; the ground holding her, none', () => {
+    const r = rig()
+    r.frame()
+    const tr = r.planet.children.find((c) => c.name === 'her-ground-track')!
+    expect(tr.visible).toBe(true)
+    expect(tr.quaternion.equals(new Quaternion())).toBe(true) // rides the ground: the group's turn is its own
+    const pos = (tr as unknown as { geometry: { getAttribute(n: string): { getX(i: number): number; getY(i: number): number; getZ(i: number): number } } }).geometry.getAttribute('position')
+    const first = new Vector3(pos.getX(0), pos.getY(0), pos.getZ(0))
+    // under her: her place in the group's turning frame at the layer's clock (review: pins the clock the mount reads)
+    const g = new Group()
+    g.rotation.y = planetSpinAngle({ rotationPeriodS: 86_400 } as never, SIM_T)
+    g.updateMatrixWorld(true)
+    expect(first.clone().normalize().angleTo(g.worldToLocal(r.rel.clone()).normalize())).toBeLessThan(1e-6)
+    expect(first.clone().normalize().angleTo(r.rel.clone().normalize())).toBeGreaterThan(0.1) // KNOWN POSITIVE the clock ignored
+    expect(first.length()).toBeGreaterThan(64_000) // over the ground's top sphere
+    arView.set(false)
+    r.frame()
+    expect(tr.visible).toBe(false)
+    arView.set(true)
+    r.wall.t += PATH_EVERY_MS
+    r.frame()
+    expect(tr.visible).toBe(true) // KNOWN POSITIVE: back on
+    r.pilot.steeredBy = 'ground'
+    r.frame()
+    expect(tr.visible).toBe(false)
+    r.dispose()
+    expect(r.planet.children.find((c) => c.name === 'her-ground-track')).toBeUndefined()
   })
 })

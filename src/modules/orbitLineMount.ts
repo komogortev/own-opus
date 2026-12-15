@@ -23,6 +23,8 @@ import { paint } from '@/render/palette'
 import { PATH_SAMPLES, predictPath, type Path, type PathStop, type PredictBody } from '@/vehicles/orbitPredict'
 import { CARRIER_REACH_M, GROUND_REACH_M } from '@/forge/pilot'
 import { AIM_EVERY_MS, STALE_MS } from './flightMarkersMount'
+import { groundTrackPoints, trackGround } from './herGroundTrack'
+import type { DescentView } from './descentView'
 
 /** How often the path is predicted again, ms (as the aim distance, `AIM_EVERY_MS`). */
 export const PATH_EVERY_MS = AIM_EVERY_MS
@@ -146,8 +148,40 @@ export function makeOrbitLine(): OrbitLine {
   }
 }
 
-export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchPilot | null | undefined }, view: ArView = arView, real: () => number = () => performance.now()): () => void {
+/** Her ground track's line (`herGroundTrack.ts`): on the body's group untouched, so it turns with the ground. */
+export function makeTrackLine(): { line: Line; show(at: { body: Object3D; n: number; unitsPerMetre: number } | null): void; readonly points: Float32Array; dispose(): void } {
+  const n = PATH_SAMPLES + 2
+  const geo = new BufferGeometry()
+  const pos = new BufferAttribute(new Float32Array(n * 3), 3)
+  geo.setAttribute('position', pos)
+  const line = new Line(geo, new LineBasicMaterial({ color: paint('hud.groundTrack'), transparent: true, opacity: 0.85, depthWrite: false }))
+  line.name = 'her-ground-track'
+  line.frustumCulled = false
+  line.renderOrder = 2
+  line.visible = false
+  return {
+    line,
+    points: pos.array as Float32Array,
+    show(at) {
+      if (!at) return void (line.visible = false)
+      if (line.parent !== at.body) at.body.add(line)
+      line.scale.setScalar(at.unitsPerMetre)
+      pos.needsUpdate = true
+      geo.setDrawRange(0, at.n)
+      line.visible = at.n > 1
+    },
+    dispose() {
+      line.removeFromParent()
+      geo.dispose()
+      ;(line.material as LineBasicMaterial).dispose()
+    },
+  }
+}
+
+export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchPilot | null | undefined; views?: () => { active: DescentView | undefined } | undefined }, view: ArView = arView, real: () => number = () => performance.now()): () => void {
   const ol = makeOrbitLine()
+  const tl = makeTrackLine() // her ground track, from the same prediction
+  const hide = () => (ol.show(null), tl.show(null))
   let drawnAt = -Infinity
   let her: ReturnType<typeof herPath> = null
   let herAt = -Infinity
@@ -155,7 +189,7 @@ export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchP
   const f = (_dt: number, _eye: PerspectiveCamera) => {
     const p = s.pilot()
     const sys = layer.system
-    if (!p || !sys || !view.on) return void ((her = null), (herKey = ''), ol.show(null)) // AR off: nothing shown, nothing computed
+    if (!p || !sys || !view.on) return void ((her = null), (herKey = ''), hide()) // AR off: nothing shown, nothing computed
     // the prediction (~2 ms before the assist settles) at most every PATH_EVERY_MS, or at once when her body or her hold
     // changes: its points ride the body, so between refreshes only its start would lag her: that one follows every frame
     const key = `${p.ship.frame?.id ?? ''}|${p.steeredBy}`
@@ -167,22 +201,27 @@ export function mountHelmOrbitLine(layer: StationLayer, s: { pilot: () => BenchP
       herKey = key
       const body = her ? sys.scene.children.find((c) => c.name === her!.body) : undefined
       ol.show(her && body ? { body, path: her.path, unitsPerMetre: sys.params.unitsPerMetre } : null)
+      const spec = her && body ? sys.frames.bodies.find((b) => b.id === her!.body) : undefined
+      const n = her && body && spec ? groundTrackPoints(her.path, layer.simTime, spec, trackGround(spec, s.views?.()?.active), tl.points) : 0
+      tl.show(body && n > 1 ? { body, n, unitsPerMetre: sys.params.unitsPerMetre } : null)
     } else if (her) {
       if (!ol.holder.visible) ol.holder.visible = true // after the switch or the watchdog hid it
+      if (tl.line.parent && !tl.line.visible && tl.line.geometry.drawRange.count > 1) tl.line.visible = true
       // the start on her every frame: held for PATH_EVERY_MS it lagged her by up to 11 px at speed, read as a flicker
       // (owner's screenshots; measured, R6 g). Every path starts at her place (`herPath`), so the rest stands.
       ol.head(p.ship.rel)
     }
     if (ol.holder.visible) drawnAt = now
   }
-  const offAr = view.follow((on) => void (on || ol.show(null))) // the switch hides it at once, not at the next frame
+  const offAr = view.follow((on) => void (on || hide())) // the switch hides it at once, not at the next frame
   // the orbit view draws the system scene without the helm's frame: a line left from the helm would stand there
-  const watch = setInterval(() => void (ol.holder.visible && real() - drawnAt > STALE_MS && ol.show(null)), STALE_MS / 2)
+  const watch = setInterval(() => void (ol.holder.visible && real() - drawnAt > STALE_MS && hide()), STALE_MS / 2)
   layer.beforeOutside.add(f)
   return () => {
     clearInterval(watch)
     offAr()
     layer.beforeOutside.delete(f)
     ol.dispose()
+    tl.dispose()
   }
 }

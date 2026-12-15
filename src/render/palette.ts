@@ -527,6 +527,8 @@ export const PALETTE = {
   'hud.dust': 0xc4c4cc,
   // her own orbit line (readouts R5, 2026-12-14): where she goes if he lets go, fading ahead (unlit line) [proposal]
   'hud.path': 0xc4b5fd,
+  // her ground track (with R5): the point under her over that lap, on the turning ground (unlit line) [proposal]
+  'hud.groundTrack': 0xe9d5ff,
   // reserved (P2): no part uses it yet
   [ACCENT]: 0xf59e0b,
 } as const satisfies Readonly<Record<string, number>>

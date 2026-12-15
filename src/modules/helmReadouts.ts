@@ -19,6 +19,6 @@ export const placesOn = (layer: Pick<StationLayer, 'spec'>): boolean => !!layer.
 
 export function mountHelmReadouts(container: HTMLElement, layer: StationLayer, helm: Pick<TernHelm, 'pilot' | 'ashore' | 'views'>): () => void {
   const pilot = stationGaugeSources(layer, helm).pilot
-  const off = [mountStationGauge(container, layer, helm), mountMotionCue(layer, pilot), mountHelmMarkers(container, layer, { pilot, views: () => helm.views }), mountHelmBrackets(container, layer, { pilot, places: placesOn(layer) }), mountHelmOrbitLine(layer, { pilot })]
+  const off = [mountStationGauge(container, layer, helm), mountMotionCue(layer, pilot), mountHelmMarkers(container, layer, { pilot, views: () => helm.views }), mountHelmBrackets(container, layer, { pilot, places: placesOn(layer) }), mountHelmOrbitLine(layer, { pilot, views: () => helm.views })]
   return () => off.forEach((d) => d())
 }
