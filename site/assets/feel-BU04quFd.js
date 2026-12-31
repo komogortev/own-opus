@@ -1,0 +1,1 @@
+const t={lookRadPerPx:.003,runBoost:2.5,flyBoost:10,wheelStep:1.25,footCameraDistance:3.8,boardEaseS:.5,leaveCoastS:3},e={perSecond:.1,min:1,max:5e4,wheelMin:.05,wheelMax:3};function n(a){const o=e.perSecond*Math.max(0,a);return Math.min(e.max,Math.max(e.min,o))}export{t as F,e as S,n as s};

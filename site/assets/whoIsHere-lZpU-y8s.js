@@ -1,0 +1,1 @@
+const n=new WeakMap;function o(t,e){const s=n.get(t);s?s.add(e):n.set(t,new Set([e]))}const l=t=>[...n.get(t)??[]].flatMap(e=>e()),c=3,a=new WeakMap;function d(t,e){const s=a.get(t)??new Set;return a.set(t,s.add(e)),()=>void s.delete(e)}export{c as M,d as k,o as t,l as w};

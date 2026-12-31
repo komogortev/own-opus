@@ -1,0 +1,1 @@
+function e(n,t,h,r,o=t,s=t){if(!(t>0))return 0;if(!r||!(h>0)||!(o>0)||!(s>0))return n.length()/t;const i=n.dot(r),u=Math.sqrt(Math.max(0,n.lengthSq()-i*i));return Math.hypot(i/(i<0?o:s),u/h)}function l(n,t,h){const r=t*h;return r>0?n/r:0}export{e as s,l as w};

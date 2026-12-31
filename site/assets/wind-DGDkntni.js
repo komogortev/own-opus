@@ -1,0 +1,1 @@
+const r=[[14,.13],[2.4,.2],[.5,.09]];class i{constructor(t=Math.random){this.rnd=t}at=r.map(()=>0);next(t){let h=0;return r.forEach(([n,c],s)=>{const a=Math.exp(-t/n),e=(this.rnd()+this.rnd()+this.rnd()-1.5)*2;this.at[s]=this.at[s]*a+c*Math.sqrt(1-a*a)*e,h+=this.at[s]}),Math.exp(h)}}export{i as G};

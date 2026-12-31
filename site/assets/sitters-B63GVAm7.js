@@ -1,0 +1,1 @@
+const a=new Set;function s(t){return a.add(t),()=>void a.delete(t)}const d=new Set;function n(t){return d.add(t),()=>void d.delete(t)}const c=t=>[...d].flatMap(e=>[...e(t)]),l=t=>[...a].flatMap(e=>[...e(t)]);export{n as a,s as b,c as p,l as s};

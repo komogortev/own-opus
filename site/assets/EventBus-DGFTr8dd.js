@@ -1,0 +1,1 @@
+class h{listeners=new Map;on(s,e){return this.listeners.has(s)||this.listeners.set(s,new Set),this.listeners.get(s).add(e),()=>this.off(s,e)}once(s,e){const t=(...i)=>{e(...i),this.off(s,t)};this.on(s,t)}off(s,e){this.listeners.get(s)?.delete(e)}emit(s,...e){this.listeners.get(s)?.forEach(t=>t(...e))}clear(){this.listeners.clear()}}export{h as E};

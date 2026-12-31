@@ -1,0 +1,1 @@
+import{B as a}from"./BaseModule-Dh7afPgk.js";class e extends a{constructor(s,t){super(),this.id=s,this.load=t}async onMount(){await this.mountChild("scene",await this.load())}async onUnmount(){}}export{e as L};

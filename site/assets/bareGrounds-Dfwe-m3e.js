@@ -1,0 +1,1 @@
+import{s as n}from"./record-UoeDBF7y.js";class s{ready=Promise.resolve();all=new Set;addGround(e){return this.all.add(e),()=>void this.all.delete(e)}tick(){}ground(e,t){return[...this.all].find(r=>r.mode===e&&n(r.owner,t))}quiet(){return!0}list(){return[]}async around(){return[]}}const o=new s,l=()=>o,u=!1;export{u as forTest,l as placements};

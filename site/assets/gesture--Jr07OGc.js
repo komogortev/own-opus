@@ -1,0 +1,1 @@
+function o(e){const t=n=>void(n.pointerType!=="mouse"&&e());return addEventListener("pointerdown",e),addEventListener("keydown",e),addEventListener("pointerup",t),addEventListener("touchend",e),()=>{removeEventListener("pointerdown",e),removeEventListener("keydown",e),removeEventListener("pointerup",t),removeEventListener("touchend",e)}}export{o};

@@ -1,0 +1,1 @@
+const t={startM:130,leastM:14,mostM:700,pitch:1.18,flattest:.1,steepest:1.5,easePerS:5},e={on:!1,heightM:t.startM,pitch:t.pitch,tilt(s){this.pitch=Math.max(t.flattest,Math.min(t.steepest,this.pitch+s))},can:()=>!1,get shows(){return this.on&&this.can()},zoom(s){this.heightM=Math.max(t.leastM,Math.min(t.mostM,this.heightM*Math.exp(s*.001)))}};export{t as B,e as b};

@@ -1,0 +1,1 @@
+const s=new Map,r=new Set;let n="";const o={pieces:0,came(e){this.pieces++,s.set(e,(s.get(e)??0)+1)},piecesOf:e=>e.reduce((t,c)=>t+(s.get(c)??0),0),get says(){return n},say(e){if(e!==n){n=e;for(const t of[...r])t(e)}},subscribe(e){return r.add(e),()=>void r.delete(e)}};export{o as g};

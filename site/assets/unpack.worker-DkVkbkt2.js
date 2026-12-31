@@ -1,0 +1,1 @@
+(function(){"use strict";self.onmessage=t=>{const{blob:o,w:s,h:i}=t.data;createImageBitmap(o,{colorSpaceConversion:"none",...s?{resizeWidth:s,resizeHeight:i,resizeQuality:"medium"}:{}}).then(e=>self.postMessage({picture:e},[e]),e=>self.postMessage({error:String(e)}))}})();

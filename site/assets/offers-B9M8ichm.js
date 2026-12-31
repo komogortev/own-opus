@@ -1,0 +1,1 @@
+const n=new WeakMap;function r(e,t){const o=n.get(e)??new Set;return n.set(e,o.add(t)),()=>void o.delete(t)}const s=e=>n.get(e)??[];function f(e){for(const t of s(e)){const o=t.text();if(o)return{offer:t,text:o}}return null}const a=e=>!!f(e)||[...s(e)].some(t=>t.soon?.());export{f as a,r as g,s as o,a as t};
