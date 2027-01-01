@@ -1,0 +1,1 @@
+import{S as a}from"./generatePlanet-BObXXpZG.js";import{b as r}from"./record-UoeDBF7y.js";const E=o=>o===void 0?void 0:a[o]??r.find(s=>s===o),i=o=>o==="earth"||o==="mars"?o:"moon";export{E as g,i as s};

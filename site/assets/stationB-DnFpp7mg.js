@@ -1,0 +1,1 @@
+import{a1 as n}from"./generatePlanet-BObXXpZG.js";import{S as o}from"./station-Dn2kEnQf.js";const s="station-b";function d(t){const i=t.planets.find(a=>a.id===n.id);return i?[t.station,{...o,id:s,parent:i,altitudeM:t.station.altitudeM,artificialG:t.station.artificialG}]:[t.station]}export{s as S,d as p};

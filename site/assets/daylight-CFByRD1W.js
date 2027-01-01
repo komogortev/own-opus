@@ -1,4 +1,0 @@
-const l=2.2,s=a=>Math.min(1,Math.max(0,(a+.05)/.15));const c=(a,t)=>t+(1-t)*s(a),n={fromM:150,toM:1100,least:.3},f=a=>{const t=Math.min(1,Math.max(0,(a-n.fromM)/(n.toM-n.fromM)));return 1-(1-n.least)*t*t*(3-2*t)},M=a=>a?.nightFill??(a?.airless?.107:1);function r(a,t,h,o){const i=Math.acos(t/(t+Math.max(0,h)))+Math.acos(t/(t+Math.max(0,o)));return s(Math.sin(Math.min(Math.PI/2,Math.asin(Math.max(-1,Math.min(1,a)))+i)))>0}const e=`
-float sunShareAt( float high ) { return clamp( ( high + 0.05 ) / 0.15, 0.0, 1.0 ); }
-float fillShareAt( float high, float night ) { return mix( night, 1.0, sunShareAt( high ) ); }
-float facingSun( float c, float soft ) { return soft > 0.5 ? max( 0.0, c ) : ( c < -0.333333 ? 90.0 : c < 0.333333 ? 170.0 : 255.0 ) / 255.0; }`;export{e as D,l as S,f as a,r as b,c as f,M as n,s};

@@ -1,0 +1,1 @@
+import{P as h}from"./generatePlanet-BObXXpZG.js";import"./stationShape-BltogEum.js";const a=180/Math.PI;function i(t,n=h){const o=Math.hypot(t.x,t.y,t.z);return{latDeg:Math.asin(Math.max(-1,Math.min(1,n*t.y/o)))*a,lonDeg:Math.atan2(t.z,t.x)*a}}export{i as l};

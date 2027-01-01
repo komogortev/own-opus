@@ -1,1 +1,0 @@
-import{i as t,b as a}from"./device-Cy9nyz4x.js";function c(s,e){const o=new URLSearchParams(s).get("phone"),n=o==="0"?!1:o!==null||e;return{on:n,shadow:!n||o!=="noshadow"}}let r=null;const i=()=>r??=c(a(),t()),l=1024,p=1024,u=3;export{l as P,u as a,p as b,i as p};

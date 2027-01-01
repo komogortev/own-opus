@@ -1,0 +1,2 @@
+import{j as e}from"./three.module-DUBrTe6N.js";import{p as s}from"./palette-e-tnFoMu.js";const r={whiteFrom:.28,beside:.4},i=()=>new e(s("planet.earth.far.lowSun")),c=i(),n=new e(1,1,1);function m(a,t){const o=Math.min(1,Math.max(0,a/r.whiteFrom));return o===1?t.copy(n):t.copy(c).lerp(n,o*o*(3-2*o))}const w=`
+vec3 lowSunAt( float high, vec3 low ) { return mix( low, vec3( 1.0 ), smoothstep( 0.0, ${r.whiteFrom.toFixed(3)}, high ) ); }`;export{w as L,i as a,r as b,m as l};
