@@ -1,0 +1,1 @@
+const o=new Set;let n=!1,a=0;const f={covers:!1,get bare(){return n},set bare(e){if(n=e,a=performance.now(),!e)for(const r of[...o])r()},whole(e,r=8e3){if(!n)return e(),()=>{};const s=()=>(clearTimeout(c),clearInterval(i),void o.delete(t)),t=()=>(s(),e()),c=setTimeout(t,r),i=setInterval(()=>void(performance.now()-a>2e3&&t()),500);return o.add(t),s}};export{f};
